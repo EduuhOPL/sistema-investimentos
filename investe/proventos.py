@@ -50,8 +50,14 @@ def consolidar(proventos: list[Provento]) -> list[Provento]:
     return resultado
 
 
-def calcular_recebidos(operacoes: list[Operacao], proventos: list[Provento], regras: dict) -> list[ProventoRecebido]:
-    """Todos os proventos a que você teve direito (já pagos ou a receber)."""
+def calcular_recebidos(
+    operacoes: list[Operacao], proventos: list[Provento], regras: dict, cambios: dict[str, float] | None = None,
+) -> list[ProventoRecebido]:
+    """Todos os proventos a que você teve direito (já pagos ou a receber), em reais.
+
+    `cambios` = reais por unidade de cada moeda (ex.: {"USD": 5.4}); proventos de fora usam o câmbio de hoje.
+    """
+    cambios = {"BRL": 1.0, **(cambios or {})}
     por_ticker = defaultdict(list)
     for o in operacoes:
         por_ticker[o.ticker].append(o)
@@ -63,8 +69,11 @@ def calcular_recebidos(operacoes: list[Operacao], proventos: list[Provento], reg
         qtd = quantidade_em(ops, p.ticker, p.data_com)
         if qtd <= 0:
             continue
-        bruto = qtd * p.valor_por_cota
-        recebidos.append(ProventoRecebido(p, qtd, bruto, imposto_retido_na_fonte(p.tipo, bruto, regras)))
+        fx = cambios.get(p.moeda)
+        if fx is None:  # sem câmbio, não dá para converter
+            continue
+        bruto = qtd * p.valor_por_cota * fx
+        recebidos.append(ProventoRecebido(p, qtd, bruto, imposto_retido_na_fonte(p.tipo, bruto, regras, p.moeda)))
     return sorted(recebidos, key=lambda r: r.data_referencia, reverse=True)
 
 

@@ -209,6 +209,20 @@ with aba_decl:
     else:
         st.caption("Nenhuma venda no ano.")
 
+    if r.exterior:
+        e = r.exterior
+        st.markdown("**7. Investimentos direto lá fora** — 15% ao ano, na própria declaração (sem guia mensal)")
+        c1, c2 = st.columns(2)
+        c1.metric("Lucro em vendas", ui.brl(e.lucro_vendas))
+        c2.metric("Proventos (antes do imposto de lá)", ui.brl(e.proventos_brutos))
+        c3, c4 = st.columns(2)
+        c3.metric("Já retido lá fora", ui.brl(e.retido_fora))
+        c4.metric("Imposto estimado no Brasil", ui.brl(e.imposto_estimado))
+        st.caption(
+            "Estimativa: 15% sobre lucro + proventos, descontando o que já foi retido lá fora. "
+            "Os proventos usam o câmbio de hoje (a regra pede o do dia de cada pagamento). Confira com um contador."
+        )
+
 # ---------------- Como funciona ----------------
 with aba_como:
     st.markdown("**O imposto na bolsa, em poucas palavras**")
@@ -218,6 +232,8 @@ with aba_como:
     st.markdown("- **Comprar e vender no mesmo dia:** paga 20% do lucro, sem isenção.", help=ajuda("day_trade"))
     st.markdown("- **Prejuízo:** fica guardado e diminui o imposto quando você lucrar depois.", help=ajuda("prejuizo_compensar"))
     st.write("- **Dividendos:** até R$ 50 mil por mês da mesma empresa não pagam imposto. Juros sobre capital próprio já vêm com 15% descontados.")
+    st.write("- **Ações e fundos dos EUA comprados direto lá fora:** lucros e proventos pagam 15%, acertados uma vez por ano "
+             "na declaração. Não entram na guia mensal nem na isenção de R$ 20 mil.")
     st.caption(
         "Cálculo automático com base nas operações que você lançou. Não substitui um contador. "
         "As regras ficam no arquivo de configuração e podem ser atualizadas quando a lei mudar."

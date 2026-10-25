@@ -48,6 +48,7 @@ operacoes = sa.Table(
     sa.Column("taxas", sa.Float, nullable=False, server_default="0"),
     sa.Column("fator", sa.Float),
     sa.Column("observacao", sa.Text),
+    sa.Column("cambio", sa.Float),
     sa.Column("criado_em", sa.Text, nullable=False),
     sa.CheckConstraint(f"tipo IN ({_lista_sql(TIPOS_OPERACAO)})", name="ck_operacoes_tipo"),
     sa.Index("idx_operacoes_usuario", "usuario_id", "ticker", "data"),
@@ -180,6 +181,8 @@ class Banco:
         with self.engine.begin() as con:
             if "ignorado" not in col_prov:
                 con.execute(sa.text("ALTER TABLE proventos ADD COLUMN ignorado INTEGER NOT NULL DEFAULT 0"))
+            if "cambio" not in col_ops:
+                con.execute(sa.text("ALTER TABLE operacoes ADD COLUMN cambio FLOAT"))
             if "usuario_id" not in col_ops:
                 con.execute(sa.text(f"ALTER TABLE operacoes ADD COLUMN usuario_id TEXT NOT NULL DEFAULT '{USUARIO_LOCAL}'"))
             if "usuario_id" not in col_prov:
@@ -228,7 +231,7 @@ class Banco:
             .values(
                 usuario_id=usuario, data=op.data.isoformat(), ticker=op.ticker, tipo=op.tipo,
                 quantidade=op.quantidade, preco=op.preco, taxas=op.taxas, fator=op.fator,
-                observacao=op.observacao, criado_em=agora_utc().isoformat(),
+                observacao=op.observacao, cambio=op.cambio, criado_em=agora_utc().isoformat(),
             )
             .returning(operacoes.c.id)
         )
@@ -245,10 +248,23 @@ class Banco:
             Operacao(
                 data=date.fromisoformat(l["data"]), ticker=l["ticker"], tipo=l["tipo"],
                 quantidade=l["quantidade"], preco=l["preco"], taxas=l["taxas"],
-                fator=l["fator"], observacao=l["observacao"], id=l["id"],
+                fator=l["fator"], observacao=l["observacao"], id=l["id"], cambio=l["cambio"],
             )
             for l in linhas
         ]
+
+    def adicionar_operacoes(self, usuario: str, ops: list[Operacao]) -> int:
+        """Várias de uma vez (importação), tudo ou nada."""
+        agora = agora_utc().isoformat()
+        linhas = [
+            dict(usuario_id=usuario, data=o.data.isoformat(), ticker=o.ticker, tipo=o.tipo, quantidade=o.quantidade,
+                 preco=o.preco, taxas=o.taxas, fator=o.fator, observacao=o.observacao, cambio=o.cambio, criado_em=agora)
+            for o in ops
+        ]
+        if linhas:
+            with self.engine.begin() as con:
+                con.execute(sa.insert(operacoes), linhas)
+        return len(linhas)
 
     def excluir_operacao(self, usuario: str, id_: int) -> None:
         with self.engine.begin() as con:

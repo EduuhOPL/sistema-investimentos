@@ -26,10 +26,12 @@ class ProjecaoAtivo:
     por_cota_12m_bruto: float
     por_cota_12m_liquido: float
     pagamentos_12m: int
+    cambio: float = 1.0  # reais por unidade da moeda do ativo (1 para ativos da B3)
 
     @property
     def renda_anual(self) -> float:
-        return self.quantidade * self.por_cota_12m_liquido
+        """Em reais."""
+        return self.quantidade * self.por_cota_12m_liquido * self.cambio
 
     @property
     def renda_mensal(self) -> float:
@@ -37,7 +39,8 @@ class ProjecaoAtivo:
 
     @property
     def valor_mercado(self) -> float | None:
-        return self.quantidade * self.preco_atual if self.preco_atual else None
+        """Em reais."""
+        return self.quantidade * self.preco_atual * self.cambio if self.preco_atual else None
 
     @property
     def dy_12m(self) -> float | None:
@@ -63,7 +66,7 @@ def por_cota_12m(proventos: list[Provento], ticker: str, hoje: date, regras: dic
         if p.ticker != ticker or not (inicio < _data_evento(p) <= hoje):
             continue
         bruto += p.valor_por_cota
-        liquido += p.valor_por_cota - imposto_retido_na_fonte(p.tipo, p.valor_por_cota, regras)
+        liquido += p.valor_por_cota - imposto_retido_na_fonte(p.tipo, p.valor_por_cota, regras, p.moeda)
         n += 1
     return bruto, liquido, n
 
@@ -75,7 +78,9 @@ def projetar(
     proventos: list[Provento],
     regras: dict,
     hoje: date,
+    cambios: dict[str, float] | None = None,
 ) -> list[ProjecaoAtivo]:
+    cambios = cambios or {}
     resultado = []
     for ticker, pos in posicoes.items():
         if not pos.aberta:
@@ -86,6 +91,7 @@ def projetar(
                 ticker=ticker, classe=classes.get(ticker, ""), quantidade=pos.quantidade,
                 preco_atual=precos.get(ticker), preco_medio=pos.preco_medio,
                 por_cota_12m_bruto=bruto, por_cota_12m_liquido=liquido, pagamentos_12m=n,
+                cambio=cambios.get(ticker, 1.0),
             )
         )
     return sorted(resultado, key=lambda p: p.renda_anual, reverse=True)

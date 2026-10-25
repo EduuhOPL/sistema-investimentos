@@ -6,7 +6,7 @@ import streamlit as st
 from investe import ui
 from investe.textos import ajuda, nome
 from investe.dados.agregador import horario_local
-from investe.modelos import CLASSES, NOMES_CLASSES, NOMES_OPERACAO, NOMES_PROVENTO, Ativo, sugerir_classe
+from investe.modelos import ACAO_EXT, ETF_EXT, e_da_b3, novo_ativo, CLASSES, NOMES_CLASSES, NOMES_OPERACAO, NOMES_PROVENTO, Ativo, sugerir_classe
 from investe.projecoes import por_cota_12m
 
 st.title("Pesquisar ativo")
@@ -17,7 +17,7 @@ banco = dados.banco
 
 ticker = ui.escolher_ticker("pa", "Código")
 if not ticker:
-    st.info("Toque num dos seus ativos ou digite o código de um ativo da B3.")
+    st.info("Toque num dos seus ativos ou digite um código: da B3 (PETR4) ou dos EUA (AAPL, VOO).")
     st.stop()
 salvo = banco.obter_ativo(ticker)
 classe = salvo.classe if salvo else sugerir_classe(ticker)
@@ -26,14 +26,22 @@ if not salvo and ticker.endswith("11"):
         "Tipo do ativo", CLASSES, default=classe, format_func=NOMES_CLASSES.get, key=f"ativo_classe_{ticker}",
         help="Códigos terminados em 11 podem ser FII, ETF ou unit.",
     ) or classe
-ativo = salvo or Ativo(ticker, classe)
+if not salvo and not e_da_b3(ticker):
+    classe = st.segmented_control(
+        "Tipo do ativo", [ACAO_EXT, ETF_EXT], default=ACAO_EXT, format_func=NOMES_CLASSES.get, key=f"ativo_classe_{ticker}",
+    ) or classe
+ativo = salvo or novo_ativo(ticker, classe)
 
 # ---- Cotação ----
 cot = dados.cotacao(ativo)
 if cot.ok:
     c = cot.valor
     st.subheader(c.nome or ticker)
-    st.metric(ticker, ui.brl(c.preco), ui.pct(c.variacao_dia) if c.variacao_dia is not None else None)
+    st.metric(ticker, ui.dinheiro(c.preco, c.moeda), ui.pct(c.variacao_dia) if c.variacao_dia is not None else None)
+    if c.moeda != "BRL":
+        fx = dados.cambio(c.moeda)
+        if fx.ok:
+            st.caption(f"≈ {ui.brl(c.preco * fx.valor)} com {ui.SIMBOLOS.get(c.moeda, c.moeda)} 1 = {ui.brl(fx.valor)}")
     st.caption(f"Fonte: {c.fonte} · preço de {horario_local(c.horario)} (pode ter até 15 min de atraso)")
     if cot.aviso:
         st.warning(cot.aviso)
@@ -51,7 +59,7 @@ with _aba0:
     hist = dados.historico(ticker, ativo.bolsa, dia - timedelta(days=periodos[escolha]))
     if hist.ok and not hist.valor.empty:
         coluna = "fechamento_ajustado" if ajustado else "fechamento"
-        serie = hist.valor.set_index("data")[coluna].rename("Preço (R$)")
+        serie = hist.valor.set_index("data")[coluna].rename(f"Preço ({ui.SIMBOLOS.get(cot.valor.moeda, cot.valor.moeda)})")
         serie.index = pd.to_datetime(serie.index)
         st.line_chart(serie, height=280)
         st.caption(f"Fonte: {hist.fonte or '—'}")
@@ -69,8 +77,8 @@ with _aba1:
     lista = banco.listar_proventos(ui.usuario(), ticker)
     bruto, liquido, n = por_cota_12m(lista, ticker, dia, regras)
     k1, k2 = st.columns(2)
-    k1.metric("Proventos por cota (12m)", ui.num(bruto, 4), help=f"{n} pagamento(s) nos últimos 12 meses")
-    k2.metric("Dividend yield (12m)", ui.pct(bruto / cot.valor.preco * 100 if cot.valor.preco else None))
+    k1.metric("Proventos por cota (12m)", ui.dinheiro(bruto, cot.valor.moeda), help=f"{n} pagamento(s) nos últimos 12 meses")
+    k2.metric(nome("dy"), ui.pct(bruto / cot.valor.preco * 100 if cot.valor.preco else None), help=ajuda("dy"))
     if lista:
         por_ano = pd.Series(
             {ano: sum(p.valor_por_cota for p in lista if (p.data_ex or p.data_com).year == ano)

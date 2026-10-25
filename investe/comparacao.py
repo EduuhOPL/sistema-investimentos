@@ -21,10 +21,11 @@ def fluxos_de_caixa(operacoes: list[Operacao], recebidos: list[ProventoRecebido]
     """Aportes (+) e retiradas (−): compras, vendas e proventos já pagos."""
     fluxos = []
     for o in operacoes:
+        fx = o.cambio or 1.0  # em reais, pelo câmbio do dia da operação
         if o.tipo == COMPRA:
-            fluxos.append((o.data, o.quantidade * o.preco + o.taxas))
+            fluxos.append((o.data, (o.quantidade * o.preco + o.taxas) * fx))
         elif o.tipo == VENDA:
-            fluxos.append((o.data, -(o.quantidade * o.preco - o.taxas)))
+            fluxos.append((o.data, -(o.quantidade * o.preco - o.taxas) * fx))
     for r in recebidos:
         if r.data_referencia <= hoje:
             fluxos.append((r.data_referencia, -r.valor_liquido))

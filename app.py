@@ -28,6 +28,7 @@ paginas = {
     "Minha carteira": [
         st.Page("paginas/inicio.py", title="Resumo", icon=":material/dashboard:"),
         st.Page("paginas/carteira.py", title="Lançar e ver posições", icon=":material/account_balance_wallet:"),
+        st.Page("paginas/importar.py", title="Importar da B3 ou corretora", icon=":material/upload_file:"),
         st.Page("paginas/proventos.py", title="Proventos", icon=":material/payments:"),
         st.Page("paginas/renda_passiva.py", title="Renda passiva", icon=":material/trending_up:"),
         st.Page("paginas/imposto.py", title="Imposto de renda", icon=":material/receipt_long:"),

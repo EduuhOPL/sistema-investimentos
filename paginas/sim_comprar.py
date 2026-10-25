@@ -54,7 +54,7 @@ if quantidade <= 0:
 
 # ---- Contexto da carteira ----
 pos = v.posicoes.get(ticker)
-resumo = resumir(projetar(v.abertas, v.classes, v.precos, v.proventos, regras, dia))
+resumo = resumir(projetar(v.abertas, v.classes, v.precos, v.proventos, regras, dia, v.cambios))
 valor_ativo = (pos.quantidade * info.preco) if pos and pos.aberta else 0.0
 cdi = dados.indicador("CDI_ANUAL")
 cdi_aa = cdi.valor[1] if cdi.ok else 0.0
@@ -134,7 +134,12 @@ with _aba2:
     data_compra = st.date_input("Data da compra", value=dia, max_value=dia, format="DD/MM/YYYY")
     st.caption(f"{quantidade} × {ui.brl(preco)} + taxas {ui.brl(taxas)} · classe: {NOMES_CLASSES.get(info.ativo.classe)}")
     if st.button("Registrar compra", type="primary"):
-        op = Operacao(data_compra, ticker, COMPRA, float(quantidade), preco, taxas)
+        if info.moeda != "BRL":  # guarda em dólar, com o câmbio do dia, como no lançamento manual
+            fx_dia = dados.cambio_em(info.moeda, data_compra)
+            op = Operacao(data_compra, ticker, COMPRA, float(quantidade), preco / info.cambio, taxas / info.cambio,
+                          cambio=fx_dia.valor if fx_dia.ok else info.cambio)
+        else:
+            op = Operacao(data_compra, ticker, COMPRA, float(quantidade), preco, taxas)
         try:
             checar_nova_operacao(banco.listar_operacoes(ui.usuario(), ticker), op)
         except ErroOperacao as e:

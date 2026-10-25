@@ -69,6 +69,19 @@ def num(v: float | None, casas: int = 2) -> str:
     return s.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+SIMBOLOS = {"BRL": "R$", "USD": "US$", "EUR": "€", "GBP": "£", "GBp": "p"}
+
+
+def dinheiro(v: float | None, moeda: str = "BRL") -> str:
+    """Valor com o símbolo da moeda (R$, US$, €…)."""
+    if moeda == "BRL":
+        return brl(v)
+    if v is None or pd.isna(v):
+        return "—"
+    simbolo = SIMBOLOS.get(moeda, moeda)
+    return f"-{simbolo} {num(-v)}" if v < 0 else f"{simbolo} {num(v)}"
+
+
 def brl(v: float | None) -> str:
     if v is None or pd.isna(v):
         return "—"
@@ -107,6 +120,8 @@ class VisaoCarteira:
     recebidos: list[ProventoRecebido]
     erro: str | None = None
     avisos: list[str] = field(default_factory=list)
+    cambios: dict[str, float] = field(default_factory=dict)  # ativo → reais por unidade da moeda dele
+    moedas: dict[str, str] = field(default_factory=dict)  # ativo → moeda do preço
 
     @property
     def abertas(self) -> dict[str, Posicao]:
@@ -122,7 +137,12 @@ class VisaoCarteira:
 
     @property
     def precos(self) -> dict[str, float | None]:
+        """Na moeda de cada ativo."""
         return {t: self.preco(t) for t in self.abertas}
+
+    def preco_brl(self, ticker: str) -> float | None:
+        p = self.preco(ticker)
+        return p * self.cambios.get(ticker, 1.0) if p is not None else None
 
     def pagos_e_futuros(self, dia: date) -> tuple[list[ProventoRecebido], list[ProventoRecebido]]:
         return separar_pagos(self.recebidos, dia)
@@ -167,9 +187,27 @@ def montar_visao(dados: Dados, regras_: dict, forcar: bool = False) -> VisaoCart
     ]
     avisos += sincronizar_proventos(dados, pares, forcar)
 
+    # Câmbio de hoje para ativos e proventos em outra moeda
+    moedas = {}
+    for t, a in ativos.items():
+        cot = cotacoes.get(t)
+        moedas[t] = cot.valor.moeda if cot and cot.ok else a.moeda
     proventos = consolidar(banco.listar_proventos(dono))
-    recebidos = calcular_recebidos(operacoes, proventos, regras_) if not erro else []
-    return VisaoCarteira(ativos, operacoes, posicoes, cotacoes, proventos, recebidos, erro, avisos)
+    todas = set(moedas.values()) | {p.moeda for p in proventos if p.ticker in ativos}
+    cambio_moeda = {"BRL": 1.0}
+    for m in todas - {"BRL"}:
+        r = dados.cambio(m)
+        if r.ok:
+            cambio_moeda[m] = r.valor
+        else:
+            avisos.append(f"Câmbio {m}: {r.aviso}")
+    cambios = {t: cambio_moeda[m] for t, m in moedas.items() if m in cambio_moeda}
+    for a in abertas:
+        if a.ticker not in cambios:  # sem câmbio, não dá para somar em reais
+            cotacoes[a.ticker] = Resultado(None, aviso=f"sem câmbio de {moedas[a.ticker]}")
+
+    recebidos = calcular_recebidos(operacoes, proventos, regras_, cambio_moeda) if not erro else []
+    return VisaoCarteira(ativos, operacoes, posicoes, cotacoes, proventos, recebidos, erro, avisos, cambios, moedas)
 
 
 def tabela_posicoes(v: VisaoCarteira, dia: date) -> pd.DataFrame:
@@ -181,24 +219,26 @@ def tabela_posicoes(v: VisaoCarteira, dia: date) -> pd.DataFrame:
     linhas = []
     for t, p in v.abertas.items():
         preco = v.preco(t)
-        valor = p.quantidade * preco if preco is not None else None
-        valorizacao = valor - p.custo_total if valor is not None else None
+        preco_brl = v.preco_brl(t)
+        valor = p.quantidade * preco_brl if preco_brl is not None else None
+        valorizacao = valor - p.custo_brl if valor is not None else None
         prov = prov_por_ticker.get(t, 0.0)
         cot = v.cotacoes.get(t)
         linhas.append(
             {
                 "Ativo": t,
                 "Classe": NOMES_CLASSES.get(v.classes.get(t, ""), ""),
+                "Moeda": v.moedas.get(t, "BRL"),
                 "Quantidade": p.quantidade,
                 "Preço médio": p.preco_medio,
                 "Preço atual": preco,
                 "Valor de mercado": valor,
-                "Custo": p.custo_total,
+                "Custo": p.custo_brl,
                 "Valorização": valorizacao,
-                "Valorização %": valorizacao / p.custo_total * 100 if valorizacao is not None and p.custo_total else None,
+                "Valorização %": valorizacao / p.custo_brl * 100 if valorizacao is not None and p.custo_brl else None,
                 "Proventos recebidos": prov,
-                "Lucro realizado": p.lucro_realizado,
-                "Resultado total": (valorizacao or 0.0) + prov + p.lucro_realizado if valorizacao is not None else None,
+                "Lucro realizado": p.lucro_realizado_brl,
+                "Resultado total": (valorizacao or 0.0) + prov + p.lucro_realizado_brl if valorizacao is not None else None,
                 "Cotação": f"{cot.valor.fonte} · {horario_local(cot.valor.horario)}" if cot and cot.ok else "indisponível",
             }
         )
@@ -241,9 +281,17 @@ class InfoAtivo:
     pagamentos_12m: int
     avisos: list[str] = field(default_factory=list)
 
+    moeda: str = "BRL"
+    cambio: float = 1.0  # reais por unidade da moeda do ativo
+
+    @property
+    def preco_original(self) -> float | None:
+        return self.cotacao.valor.preco if self.cotacao.ok else None
+
     @property
     def preco(self) -> float | None:
-        return self.cotacao.valor.preco if self.cotacao.ok else None
+        """Em reais (convertido pelo câmbio de hoje, se o ativo for de fora)."""
+        return self.preco_original * self.cambio if self.preco_original is not None else None
 
     @property
     def nome(self) -> str:
@@ -259,10 +307,10 @@ class InfoAtivo:
 
 
 def ativo_por_codigo(ticker: str) -> Ativo:
-    from .modelos import sugerir_classe
+    from .modelos import novo_ativo
 
     ticker = ticker.upper().strip()
-    return obter_banco().obter_ativo(ticker) or Ativo(ticker, sugerir_classe(ticker))
+    return obter_banco().obter_ativo(ticker) or novo_ativo(ticker)
 
 
 def info_ativo(dados: Dados, regras_: dict, ticker: str) -> InfoAtivo:
@@ -276,7 +324,16 @@ def info_ativo(dados: Dados, regras_: dict, ticker: str) -> InfoAtivo:
         avisos.append(sinc.aviso)
     lista = consolidar(dados.banco.listar_proventos(usuario(), ativo.ticker))
     bruto, liquido, n = por_cota_12m(lista, ativo.ticker, hoje(), regras_)
-    return InfoAtivo(ativo, cot, bruto, liquido, n, avisos)
+    moeda, fx = "BRL", 1.0
+    if cot.ok and cot.valor.moeda != "BRL":
+        moeda = cot.valor.moeda
+        r = dados.cambio(moeda)
+        if r.ok:
+            fx = r.valor
+        else:
+            avisos.append(r.aviso)
+            cot = Resultado(None, aviso=r.aviso)
+    return InfoAtivo(ativo, cot, bruto * fx, liquido * fx, n, avisos, moeda, fx)
 
 
 def infos_ativos(dados: Dados, regras_: dict, tickers: list[str]) -> dict[str, InfoAtivo]:

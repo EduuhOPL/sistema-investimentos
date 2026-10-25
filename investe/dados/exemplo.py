@@ -18,6 +18,7 @@ from .base import COLUNAS_HISTORICO, ErroFonte, Provedor, dia_util_anterior
 FONTE_EXEMPLO = "Exemplo (fictício)"
 
 PRECOS_BASE = {
+    "USDBRL=X": 5.4, "EURBRL=X": 5.9, "AAPL": 190.0, "VOO": 480.0, "O": 55.0,
     "PETR4": 37.0, "VALE3": 58.0, "ITUB4": 36.0, "BBAS3": 25.0, "TAEE11": 36.0, "WEGE3": 44.0,
     "HGLG11": 158.0, "MXRF11": 9.6, "KNRI11": 140.0, "BOVA11": 125.0, "IVVB11": 360.0,
     "IBOV": 130000.0, "AAPL34": 60.0,
@@ -56,7 +57,7 @@ class Exemplo(Provedor):
         preco = preco_em(ticker, hoje)
         anterior = preco_em(ticker, dia_util_anterior(hoje))
         return Cotacao(
-            ticker=ticker.upper(), preco=preco, moeda="BRL", fonte=self.nome,
+            ticker=ticker.upper(), preco=preco, moeda="USD" if bolsa == "EXTERIOR" else "BRL", fonte=self.nome,
             horario=datetime(hoje.year, hoje.month, hoje.day, 20, 0, tzinfo=timezone.utc),
             variacao_dia=(preco / anterior - 1) * 100, fechamento_anterior=anterior,
             volume=1_000_000.0, nome=f"{ticker.upper()} (fictício)",
@@ -99,6 +100,7 @@ class Exemplo(Provedor):
                         Provento(
                             ticker=t, tipo=tipo, data_com=dia_util_anterior(data_ex), data_ex=data_ex,
                             data_pagamento=data_ex + timedelta(days=10), valor_por_cota=valor, fonte=self.nome,
+                            moeda="USD" if bolsa == "EXTERIOR" else "BRL",
                         )
                     )
             d = (d.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -149,7 +151,7 @@ class Exemplo(Provedor):
         if codigo in (12, 11):  # CDI/Selic diários
             dias = pd.bdate_range(inicio, fim)
             return pd.Series([0.0415] * len(dias), index=[d.date() for d in dias], dtype=float)
-        valores_fixos = {432: 10.75, 4389: 10.65, 13522: 4.4, 1: 5.42}
+        valores_fixos = {432: 10.75, 4389: 10.65, 13522: 4.4, 1: 5.42, 21619: 5.9}
         if codigo == 189:  # IGP-M mensal
             meses = pd.date_range(date(inicio.year, inicio.month, 1), fim, freq="MS")
             return pd.Series([0.3] * len(meses), index=[m.date() for m in meses], dtype=float)

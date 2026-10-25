@@ -285,3 +285,44 @@ class Dados:
             return df
 
         return self._com_cache("tesouro:titulos", "macro", buscar, para_json, de_json)
+
+    # ---------- Câmbio ----------
+    SERIE_PTAX = {"USD": "DOLAR_PTAX", "EUR": "EURO_PTAX"}
+
+    def cambio(self, moeda: str) -> Resultado[float]:
+        """Quantos reais vale 1 unidade da moeda agora (ex.: USD → 5,40)."""
+        moeda = (moeda or "BRL").strip()
+        if moeda == "BRL":
+            return Resultado(1.0, "—", self.relogio())
+        if moeda == "GBp":  # bolsa de Londres cota em centavos de libra
+            r = self.cambio("GBP")
+            return Resultado(r.valor / 100 if r.ok else None, r.fonte, r.atualizado_em, r.aviso)
+        cot = self.cotacao(Ativo(f"{moeda.upper()}BRL=X", "ACAO", bolsa="INDICE"))
+        if cot.ok and cot.valor.preco > 0:
+            return Resultado(cot.valor.preco, cot.fonte, cot.atualizado_em, cot.aviso)
+        serie = self.SERIE_PTAX.get(moeda.upper())
+        if serie:
+            r = self.indicador(serie, 15)
+            if r.ok:
+                return Resultado(r.valor[1], r.fonte, r.atualizado_em, r.aviso)
+        return Resultado(None, aviso=f"Câmbio de {moeda} indisponível agora.")
+
+    def cambio_em(self, moeda: str, dia: date) -> Resultado[float]:
+        """Câmbio de um dia passado (para o custo em reais de uma compra). Usa o último dia útil até a data."""
+        moeda = (moeda or "BRL").strip().upper()
+        if moeda == "BRL":
+            return Resultado(1.0, "—", self.relogio())
+        serie = self.SERIE_PTAX.get(moeda)
+        if serie:
+            r = self.serie_macro(serie, dia - timedelta(days=10))
+            if r.ok and not r.valor.empty:
+                s = r.valor.sort_index()
+                s = s[[d <= dia for d in s.index]]
+                if not s.empty:
+                    return Resultado(float(s.iloc[-1]), r.fonte, r.atualizado_em)
+        h = self.historico(f"{moeda}BRL=X", "INDICE", dia - timedelta(days=10))
+        if h.ok and not h.valor.empty:
+            df = h.valor[h.valor["data"] <= dia]
+            if not df.empty:
+                return Resultado(float(df["fechamento"].iloc[-1]), h.fonte, h.atualizado_em)
+        return self.cambio(moeda)

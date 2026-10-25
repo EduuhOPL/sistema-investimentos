@@ -13,7 +13,7 @@ from investe.modelos import ACAO, COMPRA, ETF, FII, VENDA, Ativo, Operacao
 
 RAIZ = Path(__file__).resolve().parent.parent
 PAGINAS = [
-    "mercado", "encontrar", "alertas", "imposto", "dicionario", "mais", "simuladores", "sim_bola_de_neve", "sim_comprar", "sim_meta", "sim_comparar",
+    "mercado", "encontrar", "alertas", "imposto", "dicionario", "mais", "importar", "simuladores", "sim_bola_de_neve", "sim_comprar", "sim_meta", "sim_comparar",
     "inicio", "carteira", "proventos", "renda_passiva", "ativo", "configuracoes",
 ]
 
@@ -284,3 +284,26 @@ def test_imposto_com_venda(banco_app):
     at = abrir("imposto")
     assert not at.exception, at.exception
     assert any("Vendas de ações" in m.value for m in at.markdown)
+
+
+
+def test_lancar_acao_dos_eua_com_dolar(banco_app):
+    from investe.modelos import ACAO_EXT
+
+    at = abrir("carteira")
+    at.text_input(key="op_ticker").input("AAPL").run()
+    at.number_input(key="op_qtd").set_value(2).run()
+    at.number_input(key="op_preco").set_value(190.0).run()
+    assert any("Dólar no dia" in n.label for n in at.number_input)
+    next(b for b in at.button if b.label == "Salvar operação").click().run()
+    assert not at.exception, at.exception
+    op = banco_app.listar_operacoes(USUARIO_LOCAL, "AAPL")[0]
+    assert op.cambio and op.cambio > 1
+    ativo = banco_app.obter_ativo("AAPL")
+    assert ativo.classe == ACAO_EXT and ativo.moeda == "USD"
+    at = abrir("carteira")
+    assert not at.exception, at.exception
+    tabela = at.dataframe[0].value
+    assert tabela.loc[tabela["Ativo"] == "AAPL", "Preço atual"].iloc[0].startswith("US$")
+    at = abrir("inicio")
+    assert not at.exception, at.exception

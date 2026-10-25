@@ -12,8 +12,10 @@ from dataclasses import dataclass
 from .modelos import ACAO, DIVIDENDO, JCP
 
 
-def imposto_retido_na_fonte(tipo: str, valor_bruto: float, regras: dict) -> float:
+def imposto_retido_na_fonte(tipo: str, valor_bruto: float, regras: dict, moeda: str = "BRL") -> float:
     """IR descontado automaticamente no pagamento, por provento."""
+    if moeda != "BRL":  # proventos de fora: imposto retido no país de origem (ex.: 30% nos EUA)
+        return valor_bruto * regras.get("exterior", {}).get("retencao_proventos", 0.0)
     if tipo == JCP:
         return valor_bruto * regras["jcp"]["aliquota_fonte"]
     return 0.0

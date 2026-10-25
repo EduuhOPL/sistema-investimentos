@@ -18,7 +18,7 @@ if not v.abertas:
     st.info("Lance operações na Carteira para projetar sua renda.")
     st.stop()
 
-projecoes = projetar(v.abertas, v.classes, v.precos, v.proventos, regras, dia)
+projecoes = projetar(v.abertas, v.classes, v.precos, v.proventos, regras, dia, v.cambios)
 resumo = resumir(projecoes)
 
 _aba0, _aba1, _aba2 = st.tabs(['Projeção', 'Por ativo', 'Meta'])

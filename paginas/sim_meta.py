@@ -11,7 +11,7 @@ st.write("Quanto tempo leva para chegar à renda mensal que você quer, ou quant
 dados, regras, dia = ui.obter_dados(), ui.regras(), ui.hoje()
 with st.spinner("Carregando…"):
     v = ui.montar_visao(dados, regras)
-    resumo = resumir(projetar(v.abertas, v.classes, v.precos, v.proventos, regras, dia))
+    resumo = resumir(projetar(v.abertas, v.classes, v.precos, v.proventos, regras, dia, v.cambios))
     ipca = dados.indicador("IPCA_12M", 400)
 
 c1, c2 = st.columns(2)

@@ -7,7 +7,7 @@ import streamlit as st
 from investe import __version__, acesso, ui
 from investe.carteira import ErroOperacao, calcular_posicoes, validar_operacao
 from investe import config
-from investe.modelos import CLASSES, FONTE_MANUAL, TIPOS_OPERACAO, TIPOS_PROVENTO, Ativo, Operacao, Provento, sugerir_classe
+from investe.modelos import novo_ativo, CLASSES, FONTE_MANUAL, TIPOS_OPERACAO, TIPOS_PROVENTO, Ativo, Operacao, Provento, sugerir_classe
 from investe.registro import ultimas_linhas
 from investe.segredos import segredo
 
@@ -116,7 +116,7 @@ with abas["Backup"]:
                 if st.button("Confirmar importação", type="primary"):
                     for tk, cl in novos_ativos.items():
                         if tk not in classes:
-                            banco.salvar_ativo(Ativo(tk, cl))
+                            banco.salvar_ativo(novo_ativo(tk, cl))
                     for op in novas:
                         banco.adicionar_operacao(dono, op)
                     st.toast("Importação concluída.", icon=":material/check_circle:")

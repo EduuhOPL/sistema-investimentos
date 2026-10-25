@@ -38,9 +38,19 @@ class Yahoo(Provedor):
     def _ticker(self, ticker: str, bolsa: str):
         return self.yf.Ticker(simbolo_yahoo(ticker, bolsa))
 
+    @staticmethod
+    def _moeda(t, bolsa: str) -> str:
+        if bolsa in ("B3", "INDICE"):
+            return "BRL"
+        try:
+            return t.fast_info["currency"] or "USD"
+        except Exception:
+            return "USD"
+
     def cotacao(self, ticker: str, bolsa: str = "B3") -> Cotacao:
         try:
-            h = self._ticker(ticker, bolsa).history(period="5d", interval="1d", auto_adjust=False)
+            t = self._ticker(ticker, bolsa)
+            h = t.history(period="5d", interval="1d", auto_adjust=False)
         except Exception as e:  # yfinance levanta vários tipos de erro
             raise ErroFonte(f"Yahoo: {e}") from e
         if h is None or h.empty or "Close" not in h:
@@ -56,7 +66,7 @@ class Yahoo(Provedor):
         return Cotacao(
             ticker=ticker.upper(),
             preco=ultimo,
-            moeda="BRL" if bolsa == "B3" else "USD",
+            moeda=self._moeda(t, bolsa),
             fonte=FONTE_YAHOO,
             horario=horario,
             variacao_dia=((ultimo / anterior) - 1) * 100 if anterior else None,
@@ -77,10 +87,11 @@ class Yahoo(Provedor):
 
     def proventos(self, ticker: str, bolsa: str, classe: str, inicio: date) -> list[Provento]:
         try:
-            serie = self._ticker(ticker, bolsa).dividends
+            t = self._ticker(ticker, bolsa)
+            serie = t.dividends
         except Exception as e:
             raise ErroFonte(f"Yahoo: {e}") from e
-        return converter_dividendos_yahoo(serie, ticker, classe, inicio, "BRL" if bolsa == "B3" else "USD")
+        return converter_dividendos_yahoo(serie, ticker, classe, inicio, self._moeda(t, bolsa))
 
     def fundamentos(self, ticker: str, bolsa: str = "B3") -> dict:
         try:

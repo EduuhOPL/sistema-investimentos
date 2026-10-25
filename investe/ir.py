@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from .carteira import EPS, ErroOperacao, calcular_posicoes
-from .modelos import ACAO, BDR, BONIFICACAO, COMPRA, DESDOBRAMENTO, DIVIDENDO, ETF, FII, GRUPAMENTO, JCP, RENDIMENTO, VENDA, Operacao
+from .modelos import ACAO, BDR, BONIFICACAO, CLASSES_EXTERIOR, COMPRA, DESDOBRAMENTO, DIVIDENDO, ETF, FII, GRUPAMENTO, JCP, RENDIMENTO, VENDA, Operacao
 
 COMUM, MESMO_DIA = "comum", "mesmo_dia"
 CATEGORIA = {ACAO: "acoes", BDR: "bdr", ETF: "etf", FII: "fii"}
@@ -95,7 +95,10 @@ def listar_vendas(operacoes: list[Operacao], classes: dict[str, str]) -> list[Ve
         por_ticker[o.ticker].append(o)
     vendas = []
     for ticker, ops in por_ticker.items():
-        vendas += _vendas_do_ativo(ops, CATEGORIA.get(classes.get(ticker, ACAO), "acoes"))
+        classe = classes.get(ticker, ACAO)
+        if classe in CLASSES_EXTERIOR:  # ativos de fora têm apuração anual (veja resumo_exterior)
+            continue
+        vendas += _vendas_do_ativo(ops, CATEGORIA.get(classe, "acoes"))
     return sorted(vendas, key=lambda v: (v.data, v.ticker))
 
 
@@ -234,6 +237,23 @@ class ItemBem:
 
 
 @dataclass
+class ResumoExterior:
+    """Ativos comprados direto lá fora: 15% ao ano sobre lucros e proventos (Lei 14.754/2023)."""
+    lucro_vendas: float  # em reais, pelo câmbio de cada operação
+    proventos_brutos: float  # em reais (câmbio de hoje, aproximado)
+    retido_fora: float  # imposto retido no país de origem
+    aliquota: float
+
+    @property
+    def base(self) -> float:
+        return self.lucro_vendas + self.proventos_brutos
+
+    @property
+    def imposto_estimado(self) -> float:
+        return max(self.base * self.aliquota - self.retido_fora, 0.0) if self.base > 0 else 0.0
+
+
+@dataclass
 class ResumoAnual:
     ano: int
     bens: list[ItemBem]
@@ -242,6 +262,7 @@ class ResumoAnual:
     jcp_liquido: dict[str, float]
     lucro_isento_acoes: float
     meses: list[MesIR]
+    exterior: ResumoExterior | None = None
 
     @property
     def total_darf(self) -> float:
@@ -259,12 +280,17 @@ def resumo_anual(ano: int, operacoes: list[Operacao], classes: dict[str, str], r
         qa, ca = (a.quantidade, a.custo_total) if a else (0.0, 0.0)
         q, c = (p.quantidade, p.custo_total) if p else (0.0, 0.0)
         if qa > EPS or q > EPS:
-            bens.append(ItemBem(t, classes.get(t, ""), qa, ca, q, c))
+            bens.append(ItemBem(t, classes.get(t, ""), qa, a.custo_brl if a else 0.0, q, p.custo_brl if p else 0.0))
     dividendos, rendimentos, jcp = defaultdict(float), defaultdict(float), defaultdict(float)
+    prov_fora_bruto = retido_fora = 0.0
     for r in recebidos:
         if r.data_referencia.year != ano:
             continue
         t = r.provento.ticker
+        if classes.get(t) in CLASSES_EXTERIOR:
+            prov_fora_bruto += r.valor_bruto
+            retido_fora += r.imposto_retido
+            continue
         if r.provento.tipo == JCP:
             jcp[t] += r.valor_liquido
         elif r.provento.tipo == RENDIMENTO or classes.get(t) == FII:
@@ -272,5 +298,11 @@ def resumo_anual(ano: int, operacoes: list[Operacao], classes: dict[str, str], r
         elif r.provento.tipo == DIVIDENDO:
             dividendos[t] += r.valor_liquido
     meses = [m for m in apurar(operacoes, classes, regras) if m.mes.startswith(str(ano))]
+    exterior = None
+    de_fora = [t for t in set(agora) | set(antes) if classes.get(t) in CLASSES_EXTERIOR]
+    if de_fora:
+        lucro = sum((agora[t].lucro_realizado_brl if t in agora else 0.0) - (antes[t].lucro_realizado_brl if t in antes else 0.0)
+                    for t in de_fora)
+        exterior = ResumoExterior(lucro, prov_fora_bruto, retido_fora, regras.get("exterior", {}).get("aliquota_anual", 0.15))
     return ResumoAnual(ano, bens, dict(dividendos), dict(rendimentos), dict(jcp),
-                       sum(m.lucro_isento for m in meses), meses)
+                       sum(m.lucro_isento for m in meses), meses, exterior)

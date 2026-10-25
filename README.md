@@ -13,6 +13,8 @@ Sistema para ver o mercado de hoje, simular decisões (bola de neve, "e se eu co
 | Imposto de renda | Se precisa pagar e quanto, guia DARF com vencimento, quanto ainda dá para vender sem imposto, resumo para a declaração |
 | Alertas | Aviso quando um preço ou o retorno em proventos chega onde você quer |
 | Dicionário | Os termos do mercado em palavras simples |
+| Importar carteira | Lê a planilha de negociações da B3 (Área do Investidor) ou CSV/Excel da corretora, evita duplicadas e mostra prévia |
+| Ativos dos EUA | Ações e fundos de fora (AAPL, VOO…) com preço em dólar, custo em reais pelo dólar do dia da compra e tudo somado em reais |
 | Mercado hoje | Ibovespa, IFIX, dólar, Selic, CDI, IPCA, maiores altas e baixas, ativos que você acompanha |
 | Bola de neve | Número mágico, reinvestimento mês a mês, aportes, inflação, cenários, CSV |
 | E se eu comprar? | Efeito na renda, no preço médio e no peso da carteira, comparação com o CDI, pontos de atenção |
@@ -169,6 +171,3 @@ config/impostos.toml    alíquotas e limites
 tests/                  testes automáticos
 ```
 
-## Próximas fases (previstas na arquitetura)
-
-- **Fase 3:** ações e ETFs globais com câmbio (os campos de moeda, bolsa e fuso já existem em cada ativo) e importação da carteira por arquivo da corretora ou da Área do Investidor B3.

@@ -11,8 +11,16 @@ ACAO = "ACAO"
 FII = "FII"
 ETF = "ETF"
 BDR = "BDR"
-CLASSES = [ACAO, FII, ETF, BDR]
-NOMES_CLASSES = {ACAO: "Ação", FII: "FII", ETF: "ETF", BDR: "BDR"}
+ACAO_EXT = "ACAO_EXT"
+ETF_EXT = "ETF_EXT"
+CLASSES = [ACAO, FII, ETF, BDR, ACAO_EXT, ETF_EXT]
+CLASSES_EXTERIOR = {ACAO_EXT, ETF_EXT}
+NOMES_CLASSES = {
+    ACAO: "Ação", FII: "Fundo imobiliário", ETF: "Fundo de índice", BDR: "Ação de fora (BDR)",
+    ACAO_EXT: "Ação dos EUA", ETF_EXT: "Fundo dos EUA (ETF)",
+}
+
+EXTERIOR = "EXTERIOR"  # bolsa de ativos negociados fora do Brasil
 
 # Tipos de operação
 COMPRA = "COMPRA"
@@ -61,6 +69,8 @@ class Operacao:
     fator: float | None = None
     observacao: str | None = None
     id: int | None = None
+    # Reais por unidade da moeda do ativo no dia da operação (ex.: dólar a 5,40). Vazio = ativo em reais.
+    cambio: float | None = None
 
 
 @dataclass
@@ -112,9 +122,30 @@ class Resultado(Generic[T]):
         return self.valor is not None
 
 
+def e_da_b3(ticker: str) -> bool:
+    """Códigos da B3 têm 4 letras e 1 ou 2 números (PETR4, TAEE11, AAPL34). O resto é de fora (AAPL, VOO)."""
+    import re
+
+    return bool(re.fullmatch(r"[A-Z]{4}\d{1,2}F?", ticker.upper().strip()))
+
+
+def sugerir_bolsa(ticker: str) -> str:
+    return "B3" if e_da_b3(ticker) else EXTERIOR
+
+
+def novo_ativo(ticker: str, classe: str | None = None, nome: str | None = None) -> "Ativo":
+    """Cria o ativo com bolsa e moeda certas a partir do código."""
+    t = ticker.upper().strip()
+    if e_da_b3(t):
+        return Ativo(t, classe or sugerir_classe(t), nome)
+    return Ativo(t, classe or sugerir_classe(t), nome, bolsa=EXTERIOR, moeda="USD", fuso="America/New_York")
+
+
 def sugerir_classe(ticker: str) -> str:
     """Palpite de classe pelo código. Tickers terminados em 11 podem ser FII, ETF ou unit."""
     t = ticker.upper().strip()
+    if not e_da_b3(t):
+        return ACAO_EXT
     if t[-2:] in {"32", "33", "34", "35", "39"}:
         return BDR
     if t.endswith("11"):

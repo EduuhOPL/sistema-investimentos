@@ -7,7 +7,7 @@ from investe import ui
 from investe.carteira import ErroOperacao, checar_exclusao, checar_nova_operacao
 from investe.comparacao import comparar, fluxos_de_caixa, indice_diario, indice_mensal, indice_precos
 from investe.modelos import (
-    CLASSES, COMPRA, DESDOBRAMENTO, GRUPAMENTO, NOMES_CLASSES, NOMES_OPERACAO, TIPOS_OPERACAO, VENDA,
+    BONIFICACAO, CLASSES, COMPRA, e_da_b3, novo_ativo, DESDOBRAMENTO, GRUPAMENTO, NOMES_CLASSES, NOMES_OPERACAO, TIPOS_OPERACAO, VENDA,
     Ativo, Operacao, sugerir_classe,
 )
 
@@ -36,10 +36,13 @@ with aba_pos:
             "Ativo", "Classe", "Quantidade", "Preço médio", "Preço atual", "Valor de mercado", "Valorização",
             "Valorização %", "Proventos recebidos", "Lucro realizado", "Resultado total", "Peso %", "Cotação",
         ]
+        exibir = df.copy()
+        for col in ("Preço médio", "Preço atual"):  # na moeda do ativo (R$, US$…)
+            exibir[col] = [ui.dinheiro(x, m) for x, m in zip(exibir[col], exibir["Moeda"])]
         st.dataframe(
             ui.formatar_para_exibir(
-                df[colunas],
-                moeda=["Preço médio", "Preço atual", "Valor de mercado", "Valorização", "Proventos recebidos",
+                exibir[colunas],
+                moeda=["Valor de mercado", "Valorização", "Proventos recebidos",
                        "Lucro realizado", "Resultado total"],
                 porcentagem=["Valorização %", "Peso %"],
                 quantidade=["Quantidade"],
@@ -62,9 +65,14 @@ with aba_pos:
 
 # ---------------- Lançar operação ----------------
 with aba_lancar:
+    st.page_link("paginas/importar.py", label="Tem muitas operações? Importe o arquivo da B3 ou da corretora",
+                 icon=":material/upload_file:")
     tipo = st.selectbox("Tipo de operação", TIPOS_OPERACAO, format_func=NOMES_OPERACAO.get, key="op_tipo")
-    ticker = st.text_input("Código do ativo", placeholder="Ex.: PETR4, HGLG11, BOVA11", key="op_ticker")
+    ticker = st.text_input("Código do ativo", placeholder="Ex.: PETR4, HGLG11, BOVA11 ou AAPL (EUA)", key="op_ticker")
     ticker = ticker.upper().strip()
+    de_fora = bool(ticker) and not e_da_b3(ticker)
+    if de_fora:
+        st.caption(":material/public: Ativo de fora do Brasil: informe o preço em dólar e o dólar do dia; o sistema converte para reais.")
 
     existente = banco.obter_ativo(ticker) if ticker else None
     classe_padrao = existente.classe if existente else (sugerir_classe(ticker) if ticker else CLASSES[0])
@@ -81,11 +89,12 @@ with aba_lancar:
     if tipo in (COMPRA, VENDA):
         c1, c2 = st.columns(2)
         quantidade = float(c1.number_input("Quantidade", min_value=0, step=1, key="op_qtd"))
-        preco = c2.number_input("Preço por unidade (R$)", min_value=0.0, step=0.01, format="%.2f", key="op_preco")
-        taxas = st.number_input("Taxas e emolumentos (R$)", min_value=0.0, step=0.01, format="%.2f", key="op_taxas")
+        simbolo = "US$" if de_fora else "R$"
+        preco = c2.number_input(f"Preço por unidade ({simbolo})", min_value=0.0, step=0.01, format="%.2f", key="op_preco")
+        taxas = st.number_input(f"Taxas ({simbolo})", min_value=0.0, step=0.01, format="%.2f", key="op_taxas")
         if quantidade and preco:
             total = quantidade * preco + (taxas if tipo == COMPRA else -taxas)
-            st.caption(f"Total da operação: {ui.brl(total)}")
+            st.caption(f"Total da operação: {ui.dinheiro(total, 'USD' if de_fora else 'BRL')}")
     elif tipo in (DESDOBRAMENTO, GRUPAMENTO):
         exemplo = "1 ação virou 2 → fator 2" if tipo == DESDOBRAMENTO else "10 ações viraram 1 → fator 10"
         fator = st.number_input(f"Fator ({exemplo})", min_value=0.0, step=1.0, key="op_fator")
@@ -96,16 +105,26 @@ with aba_lancar:
             "Custo atribuído por ação (R$)", min_value=0.0, step=0.01, format="%.2f", key="op_custo_bon",
             help="Valor informado pela empresa no comunicado da bonificação.",
         )
+    cambio = None
+    if de_fora and tipo in (COMPRA, VENDA, BONIFICACAO):
+        sugerido = dados.cambio_em("USD", data_op)
+        cambio = st.number_input(
+            "Dólar no dia da operação (R$)", min_value=0.0001, step=0.01, format="%.4f",
+            value=float(round(sugerido.valor, 4)) if sugerido.ok else 5.0, key=f"op_cambio_{data_op}",
+            help="Usado para saber quanto a operação custou em reais. Já vem com a cotação oficial do dia; ajuste se seu banco usou outra.",
+        )
+        if quantidade and preco:
+            st.caption(f"Em reais: {ui.brl((quantidade * preco + taxas) * cambio)}")
     obs = st.text_input("Observação (opcional)", key="op_obs")
 
     if st.button("Salvar operação", type="primary", icon=":material/save:"):
-        nova = Operacao(data_op, ticker, tipo, quantidade, preco, taxas, fator, obs or None)
+        nova = Operacao(data_op, ticker, tipo, quantidade, preco, taxas, fator, obs or None, cambio=cambio)
         try:
             checar_nova_operacao(banco.listar_operacoes(ui.usuario(), ticker) if ticker else [], nova)
         except ErroOperacao as e:
             st.error(str(e))
         else:
-            ativo = Ativo(ticker, classe)
+            ativo = novo_ativo(ticker, classe)
             if not existente:
                 cot = dados.cotacao(ativo)
                 if cot.ok:

@@ -21,6 +21,7 @@ SERIES = {
     "CDI_ANUAL": 4389,  # CDI anualizado (base 252), % ao ano
     "IPCA_12M": 13522,  # IPCA acumulado em 12 meses, %
     "DOLAR_PTAX": 1,    # dólar PTAX venda, R$
+    "EURO_PTAX": 21619,  # euro PTAX venda, R$
 }
 
 # O BCB limita consultas de séries diárias a janelas de até 10 anos; usamos 5.

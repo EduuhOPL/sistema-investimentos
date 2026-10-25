@@ -14,6 +14,7 @@ ui.selo_demo()
 # Atalhos para as outras telas da carteira
 with st.container(horizontal=True, key="atalhos_carteira"):
     st.page_link("paginas/carteira.py", label="Lançar", icon=":material/add_circle:")
+    st.page_link("paginas/importar.py", label="Importar", icon=":material/upload_file:")
     st.page_link("paginas/proventos.py", label="Proventos", icon=":material/payments:")
     st.page_link("paginas/renda_passiva.py", label="Renda", icon=":material/trending_up:")
     st.page_link("paginas/imposto.py", label="Imposto", icon=":material/receipt_long:")
@@ -32,6 +33,7 @@ if not v.abertas:
         "Ainda não investiu? Teste antes nos simuladores.", "info",
     )
     st.page_link("paginas/carteira.py", label="Registrar uma compra", icon=":material/add_circle:")
+    st.page_link("paginas/importar.py", label="Importar do arquivo da B3 ou da corretora", icon=":material/upload_file:")
     st.page_link("paginas/simuladores.py", label="Ir para os simuladores", icon=":material/calculate:")
     ui.mostrar_avisos(v.avisos)
     st.stop()
@@ -43,7 +45,7 @@ valorizacao = valor - custo
 pct_val = valorizacao / custo * 100 if custo else None
 pagos, futuros = v.pagos_e_futuros(dia)
 prov_12m = total_liquido(pagos, desde=dia - timedelta(days=365))
-resumo = resumir(projetar(v.abertas, v.classes, v.precos, v.proventos, regras, dia))
+resumo = resumir(projetar(v.abertas, v.classes, v.precos, v.proventos, regras, dia, v.cambios))
 
 # ---------------- Resumo em palavras ----------------
 ganho = "ganhando" if valorizacao >= 0 else "perdendo"

@@ -56,3 +56,10 @@ dispensa_ate = 1.00
 codigo = "6015"
 # DARF abaixo desse valor não é pago: acumula para o mês seguinte
 minimo = 10.00
+
+[exterior]
+# Ações e fundos comprados direto lá fora (Lei 14.754/2023): lucros e proventos pagam 15%,
+# apurados uma vez por ano na declaração (não há DARF mensal nem isenção de R$ 20 mil).
+aliquota_anual = 0.15
+# Imposto que os EUA retêm sobre dividendos de quem mora no Brasil
+retencao_proventos = 0.30

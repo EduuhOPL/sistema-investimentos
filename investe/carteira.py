@@ -30,6 +30,10 @@ class Posicao:
     lucro_realizado: float = 0.0
     total_aportado: float = 0.0
     primeira_compra: date | None = None
+    # Os mesmos valores em reais, pelo câmbio de cada operação (iguais aos de cima para ativos da B3)
+    custo_brl: float = 0.0
+    lucro_realizado_brl: float = 0.0
+    total_aportado_brl: float = 0.0
 
     @property
     def preco_medio(self) -> float:
@@ -73,11 +77,14 @@ def calcular_posicoes(operacoes: list[Operacao], ate: date | None = None) -> dic
         if ate and op.data > ate:
             continue
         p = posicoes.setdefault(op.ticker, Posicao(op.ticker))
+        fx = op.cambio or 1.0
         if op.tipo == COMPRA:
             custo = op.quantidade * op.preco + op.taxas
             p.quantidade += op.quantidade
             p.custo_total += custo
             p.total_aportado += custo
+            p.custo_brl += custo * fx
+            p.total_aportado_brl += custo * fx
             p.primeira_compra = p.primeira_compra or op.data
         elif op.tipo == VENDA:
             if op.quantidade > p.quantidade + EPS:
@@ -86,13 +93,17 @@ def calcular_posicoes(operacoes: list[Operacao], ate: date | None = None) -> dic
                     f"maior que a posição na data ({p.quantidade:g})."
                 )
             pm = p.preco_medio
+            fracao = op.quantidade / p.quantidade
             custo_vendido = pm * op.quantidade
+            custo_vendido_brl = p.custo_brl * fracao
             receita = op.quantidade * op.preco - op.taxas
             p.lucro_realizado += receita - custo_vendido
+            p.lucro_realizado_brl += receita * fx - custo_vendido_brl
             p.custo_total -= custo_vendido
+            p.custo_brl -= custo_vendido_brl
             p.quantidade -= op.quantidade
             if p.quantidade < EPS:
-                p.quantidade, p.custo_total = 0.0, 0.0
+                p.quantidade, p.custo_total, p.custo_brl = 0.0, 0.0, 0.0
         elif op.tipo == DESDOBRAMENTO:
             p.quantidade *= op.fator
         elif op.tipo == GRUPAMENTO:
@@ -100,6 +111,7 @@ def calcular_posicoes(operacoes: list[Operacao], ate: date | None = None) -> dic
         elif op.tipo == BONIFICACAO:
             p.quantidade += op.quantidade
             p.custo_total += op.quantidade * op.preco
+            p.custo_brl += op.quantidade * op.preco * fx
     return posicoes
 
 
