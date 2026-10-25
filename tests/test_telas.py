@@ -13,7 +13,7 @@ from investe.modelos import ACAO, COMPRA, ETF, FII, VENDA, Ativo, Operacao
 
 RAIZ = Path(__file__).resolve().parent.parent
 PAGINAS = [
-    "mercado", "simuladores", "sim_bola_de_neve", "sim_comprar", "sim_meta", "sim_comparar",
+    "mercado", "encontrar", "alertas", "imposto", "dicionario", "mais", "simuladores", "sim_bola_de_neve", "sim_comprar", "sim_meta", "sim_comparar",
     "inicio", "carteira", "proventos", "renda_passiva", "ativo", "configuracoes",
 ]
 
@@ -62,7 +62,7 @@ def test_tela_com_carteira(banco_app, pagina):
     assert not at.exception, at.exception
     if pagina == "inicio":
         rotulos = [m.label for m in at.metric]
-        assert "Patrimônio" in rotulos and "Renda mensal projetada" in rotulos
+        assert "Valem hoje" in rotulos and "Renda por mês" in rotulos
         assert at.metric[0].value.startswith("R$ ")
 
 
@@ -159,7 +159,7 @@ def test_barra_inferior_e_atalhos(banco_app):
     at = abrir("sim_comprar")
     assert not at.exception, at.exception
     rotulos = [l.label for l in at.get("page_link")]
-    assert {"Mercado", "Simular", "Carteira", "Buscar", "Conta"} <= set(rotulos)
+    assert {"Início", "Descobrir", "Simular", "Carteira", "Mais"} <= set(rotulos)
     at.get("button_group")[0].set_value("PETR4").run()
     assert at.text_input(key="sc_texto").value == "PETR4"
     assert not at.exception, at.exception
@@ -253,3 +253,34 @@ def test_manter_conectado_entra_sem_senha_e_sair_desliga(banco_app, monkeypatch)
     at.run()
     assert not at.exception, at.exception
     assert at.title[0].value == "Meus Investimentos"
+
+
+
+def test_encontrar_ativos_e_filtros(banco_app):
+    at = abrir("encontrar")
+    next(b for b in at.button if b.label == "Procurar").click().run()
+    assert not at.exception, at.exception
+    assert "enc_dados" in at.session_state
+    at.get("button_group")[0].set_value("minha").run()
+    assert not at.exception, at.exception
+
+
+def test_alerta_criado_e_disparado(banco_app):
+    from investe import alertas as al
+
+    at = abrir("alertas")
+    at.text_input(key="al_texto").input("PETR4").run()
+    at.radio(key="al_tipo").set_value(al.PRECO_ACIMA).run()
+    valor = next(n for n in at.number_input if n.key and n.key.startswith("al_valor_"))
+    valor.set_value(1.0).run()  # qualquer preço real está acima de R$ 1
+    next(b for b in at.button if b.label == "Criar alerta").click().run()
+    assert not at.exception, at.exception
+    lista = al.carregar(banco_app, USUARIO_LOCAL)
+    assert len(lista) == 1 and lista[0].status == al.DISPARADO
+
+
+def test_imposto_com_venda(banco_app):
+    popular(banco_app)
+    at = abrir("imposto")
+    assert not at.exception, at.exception
+    assert any("Vendas de ações" in m.value for m in at.markdown)

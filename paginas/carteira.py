@@ -45,9 +45,17 @@ with aba_pos:
                 quantidade=["Quantidade"],
             ),
             hide_index=True,
+            column_config={
+                "Valorização": st.column_config.TextColumn("Ganho no preço", help="Quanto o preço de hoje está acima do que você pagou."),
+                "Valorização %": st.column_config.TextColumn("Ganho no preço %"),
+                "Lucro realizado": st.column_config.TextColumn("Lucro em vendas", help="Lucro ou prejuízo das vendas que você já fez."),
+                "Peso %": st.column_config.TextColumn("Parte da carteira"),
+                "Valor de mercado": st.column_config.TextColumn("Vale hoje"),
+                "Preço médio": st.column_config.TextColumn("Preço médio", help="Média do que você pagou por unidade, com taxas."),
+            },
         )
         st.caption(
-            "Resultado total = valorização + proventos recebidos (líquidos) + lucro de vendas já feitas. "
+            "Resultado total = ganho no preço + proventos recebidos (líquidos) + lucro em vendas já feitas. "
             "Preço médio inclui taxas, como pede a Receita Federal."
         )
     ui.mostrar_avisos(v.avisos)

@@ -129,6 +129,19 @@ class Exemplo(Provedor):
                            "volume": 1e6 + _semente(t) % 9e6, "setor": "Exemplo"})
         return pd.DataFrame(linhas)
 
+    def titulos(self) -> pd.DataFrame:
+        self._checar()
+        base = self.hoje
+        linhas = [
+            ("Tesouro Selic", date(base.year + 3, 3, 1), 0.08, 16500.0),
+            ("Tesouro Prefixado", date(base.year + 4, 1, 1), 13.2, 680.0),
+            ("Tesouro IPCA+", date(base.year + 9, 5, 15), 7.1, 2300.0),
+            ("Tesouro IPCA+ com Juros Semestrais", date(base.year + 14, 8, 15), 6.9, 4200.0),
+        ]
+        return pd.DataFrame(
+            [{"tipo": t, "vencimento": v, "data_base": base, "taxa_compra": tx, "preco_compra": pu} for t, v, tx, pu in linhas]
+        )
+
     # Séries macro fictícias (mesmo formato da API do Banco Central)
     def serie(self, codigo: int, inicio: date, fim: date | None = None) -> pd.Series:
         self._checar()
@@ -137,6 +150,9 @@ class Exemplo(Provedor):
             dias = pd.bdate_range(inicio, fim)
             return pd.Series([0.0415] * len(dias), index=[d.date() for d in dias], dtype=float)
         valores_fixos = {432: 10.75, 4389: 10.65, 13522: 4.4, 1: 5.42}
+        if codigo == 189:  # IGP-M mensal
+            meses = pd.date_range(date(inicio.year, inicio.month, 1), fim, freq="MS")
+            return pd.Series([0.3] * len(meses), index=[m.date() for m in meses], dtype=float)
         if codigo in valores_fixos:
             dias = pd.bdate_range(inicio, fim)
             return pd.Series([valores_fixos[codigo]] * len(dias), index=[d.date() for d in dias], dtype=float)

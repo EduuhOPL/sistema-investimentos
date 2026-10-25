@@ -1,6 +1,6 @@
 import streamlit as st
 
-from investe import ui
+from investe import ui, visual
 from investe.simuladores import bola_de_neve, numero_magico
 
 st.title("Bola de neve")
@@ -73,6 +73,14 @@ por_ano = df.groupby("Ano").last()
 moeda = ["Preço da cota", "Rendimento", "Aporte", "Sobra", "Patrimônio", "Rendimento (hoje)", "Patrimônio (hoje)"]
 
 with aba_res:
+    anos_txt = f"{anos} ano" + ("s" if anos > 1 else "")
+    visual.frase(
+        f"Começando com {visual.b(ui.num(cotas_iniciais, 0) + ' cotas')} ({ui.brl(cotas_iniciais * preco)})"
+        + (f" e colocando {visual.b(ui.brl(aporte))} por mês" if aporte else "")
+        + f" e reinvestindo todo provento, em {visual.b(anos_txt)} você teria cerca de {visual.b(ui.num(r.cotas_fim, 0) + ' cotas')}, "
+        f"valendo {visual.b(ui.brl(r.patrimonio_fim))} e pagando {visual.b(ui.brl(r.renda_fim) + ' por mês')}. "
+        f"Em dinheiro de hoje, descontada a inflação, essa renda equivale a {ui.brl(r.renda_fim_real)}."
+    )
     m1, m2 = st.columns(2)
     m1.metric("Número mágico", f"{magico} cotas")
     m2.metric("Você coloca no início", ui.brl(cotas_iniciais * preco))

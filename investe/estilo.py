@@ -46,6 +46,12 @@ CSS = """
 [data-testid="stExpander"] details { border-radius: 12px; }
 [data-testid="stDataFrame"] { border-radius: 12px; overflow: hidden; }
 
+/* ---------- Atalhos em "pílulas" ---------- */
+.st-key-atalhos_carteira { gap: .4rem !important; flex-wrap: wrap; }
+.st-key-atalhos_carteira [data-testid="stPageLink"] a {
+  border: 1px solid rgba(27,127,91,.35); border-radius: 999px; padding: 4px 12px; min-height: 38px; background: rgba(27,127,91,.06);
+}
+
 /* ---------- Abas roláveis com o dedo ---------- */
 [data-baseweb="tab-list"] { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 [data-baseweb="tab-list"]::-webkit-scrollbar { display: none; }
@@ -109,16 +115,19 @@ button[role="tab"] { white-space: nowrap; }
 """
 
 ITENS_BARRA = [
-    ("paginas/mercado.py", "Mercado", ":material/monitoring:"),
+    ("paginas/mercado.py", "Início", ":material/home:"),
+    ("paginas/encontrar.py", "Descobrir", ":material/travel_explore:"),
     ("paginas/simuladores.py", "Simular", ":material/calculate:"),
     ("paginas/inicio.py", "Carteira", ":material/account_balance_wallet:"),
-    ("paginas/ativo.py", "Buscar", ":material/search:"),
-    ("paginas/configuracoes.py", "Conta", ":material/person:"),
+    ("paginas/mais.py", "Mais", ":material/apps:"),
 ]
 
 
 def aplicar_estilo() -> None:
+    from .visual import aplicar
+
     st.html(CSS)
+    aplicar()
 
 
 def barra_inferior() -> None:

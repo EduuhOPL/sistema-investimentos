@@ -8,6 +8,11 @@ Sistema para ver o mercado de hoje, simular decisões (bola de neve, "e se eu co
 
 | Tela | O que tem |
 | --- | --- |
+| Início (Mercado hoje) | Resumo do dia em frases simples, bolsa, dólar, juros, inflação, o que mais subiu e caiu, ativos que você acompanha, economia e Tesouro Direto, avisos de alertas e proventos novos |
+| Encontrar ativos | Buscas prontas ("Renda todo mês", "Empresas que pagam bem"…) ou filtro próprio, entre os mais negociados |
+| Imposto de renda | Se precisa pagar e quanto, guia DARF com vencimento, quanto ainda dá para vender sem imposto, resumo para a declaração |
+| Alertas | Aviso quando um preço ou o retorno em proventos chega onde você quer |
+| Dicionário | Os termos do mercado em palavras simples |
 | Mercado hoje | Ibovespa, IFIX, dólar, Selic, CDI, IPCA, maiores altas e baixas, ativos que você acompanha |
 | Bola de neve | Número mágico, reinvestimento mês a mês, aportes, inflação, cenários, CSV |
 | E se eu comprar? | Efeito na renda, no preço médio e no peso da carteira, comparação com o CDI, pontos de atenção |
@@ -166,5 +171,4 @@ tests/                  testes automáticos
 
 ## Próximas fases (previstas na arquitetura)
 
-- **Fase 2:** screener com seus filtros, apuração de IR e DARF, alertas, simulador de juros compostos, painel macro.
 - **Fase 3:** ações e ETFs globais com câmbio (os campos de moeda, bolsa e fuso já existem em cada ativo) e importação da carteira por arquivo da corretora ou da Área do Investidor B3.

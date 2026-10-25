@@ -1,6 +1,6 @@
 import streamlit as st
 
-from investe import ui
+from investe import ui, visual
 from investe.projecoes import projetar, resumir
 from investe.simuladores import aporte_necessario, meta_de_renda
 
@@ -43,6 +43,15 @@ with aba_tempo:
     aporte = st.number_input("Aporte mensal (R$)", min_value=0.0, value=1000.0, step=100.0)
     r = meta_de_renda(alvo, inicial, aporte, rendimento, valorizacao, reinvestir, inflacao_uso)
     if r.atingiu:
+        anos_m, meses_m = divmod(r.meses, 12)
+        prazo = (f"{anos_m} ano{'s' if anos_m != 1 else ''}" if anos_m else "") + (" e " if anos_m and meses_m else "") + \
+            (f"{meses_m} {'mês' if meses_m == 1 else 'meses'}" if meses_m else "")
+        visual.frase(
+            f"Colocando {visual.b(ui.brl(aporte) + ' por mês')}"
+            + (" e reinvestindo os proventos" if reinvestir else "")
+            + f", você chega a {visual.b(ui.brl(alvo) + ' de renda por mês')}"
+            + (" (em dinheiro de hoje)" if corrigir else "") + f" em {visual.b(prazo)}."
+        )
         anos, meses = divmod(r.meses, 12)
         st.metric("Tempo até a meta", f"{anos} anos e {meses} meses" if anos else f"{meses} meses")
         m1, m2 = st.columns(2)

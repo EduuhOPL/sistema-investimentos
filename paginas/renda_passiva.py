@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from investe import ui
+from investe.textos import ajuda, nome
 from investe.modelos import NOMES_CLASSES
 from investe.projecoes import calcular_meta, projetar, resumir
 
@@ -48,8 +49,8 @@ with _aba1:
                 "Quantidade": ui.qtd(p.quantidade),
                 "Proventos por cota (12m)": ui.num(p.por_cota_12m_bruto, 4),
                 "Pagamentos (12m)": p.pagamentos_12m,
-                "DY 12m": ui.pct(p.dy_12m),
-                "Yield on cost": ui.pct(p.yield_on_cost),
+                nome("dy"): ui.pct(p.dy_12m),
+                nome("yoc"): ui.pct(p.yield_on_cost),
                 "Renda anual": ui.brl(p.renda_anual),
                 "Renda mensal média": ui.brl(p.renda_mensal),
             }
@@ -57,7 +58,7 @@ with _aba1:
         ]
     )
     st.dataframe(tabela, hide_index=True)
-    st.caption("DY 12m = proventos brutos de 12 meses ÷ preço atual. Yield on cost = os mesmos proventos ÷ seu preço médio.")
+    st.caption(f"{nome('dy')}: proventos dos últimos 12 meses ÷ preço de hoje. {nome('yoc')}: os mesmos proventos ÷ o preço que você pagou.")
 
 
 with _aba2:

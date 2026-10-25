@@ -336,3 +336,64 @@ def escolher_ticker(chave: str, rotulo: str = "Ativo", exemplo: str = "Ex.: TAEE
     if ticker:
         st.session_state["ativo_ticker"] = ticker
     return ticker
+
+
+# ---------- Linguagem do dia a dia ----------
+MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
+         "outubro", "novembro", "dezembro"]
+
+
+def mes_extenso(mes: str, curto: bool = False) -> str:
+    """'2026-03' → 'março de 2026' (ou 'mar/26')."""
+    ano, m = int(mes[:4]), int(mes[5:7])
+    return f"{MESES[m - 1][:3]}/{str(ano)[2:]}" if curto else f"{MESES[m - 1]} de {ano}"
+
+
+def sobe_desce(variacao: float | None) -> str:
+    if variacao is None or pd.isna(variacao):
+        return "está sem variação disponível"
+    if abs(variacao) < 0.05:
+        return "está estável"
+    return f"{'sobe' if variacao > 0 else 'cai'} {pct(abs(variacao))}"
+
+
+# ---------- Dados para "Encontrar ativos" ----------
+def dados_para_filtro(dados: Dados, regras_: dict, tipo: str, limite: int, ao_avancar=None) -> pd.DataFrame:
+    """Mais negociados do dia + retorno em proventos e indicadores de cada um."""
+    from concurrent.futures import as_completed
+
+    from .modelos import ACAO, FII
+    from .projecoes import por_cota_12m
+
+    lista = dados.lista_mercado(tipo, limite)
+    if not lista.ok or lista.valor.empty:
+        raise RuntimeError(lista.aviso or "Lista do mercado indisponível agora.")
+    base = lista.valor.dropna(subset=["preco"]).reset_index(drop=True)
+    classe = FII if tipo == "fund" else ACAO
+    inicio = hoje() - timedelta(days=MARGEM_PROVENTOS_DIAS)
+
+    def um(linha) -> dict:
+        ativo = Ativo(linha["ticker"], classe, nome=linha.get("nome"))
+        dados.sincronizar_proventos(ativo, inicio)
+        provs = dados.banco.listar_proventos(None, ativo.ticker)
+        bruto, _, n = por_cota_12m(provs, ativo.ticker, hoje(), regras_)
+        f = dados.fundamentos(ativo).valor or {} if classe == ACAO else {}
+        preco = linha["preco"]
+        return {
+            "ticker": ativo.ticker, "nome": linha.get("nome") or ativo.ticker, "classe": classe,
+            "preco": preco, "variacao": linha.get("variacao"), "volume": linha.get("volume"),
+            "dy": bruto / preco * 100 if preco else None, "pagamentos": n,
+            "pl": f.get("pl"), "pvp": f.get("pvp"), "roe": f.get("roe"), "setor": linha.get("setor") or f.get("setor"),
+        }
+
+    linhas = []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        futuros = [ex.submit(um, l) for l in base.to_dict(orient="records")]
+        for i, fut in enumerate(as_completed(futuros), 1):
+            try:
+                linhas.append(fut.result())
+            except Exception:  # um ativo com problema não derruba a busca
+                pass
+            if ao_avancar:
+                ao_avancar(i, len(futuros))
+    return pd.DataFrame(linhas)

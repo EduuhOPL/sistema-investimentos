@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from investe import ui
+from investe.textos import ajuda, nome
 from investe.dados.agregador import horario_local
 from investe.modelos import CLASSES, NOMES_CLASSES, NOMES_OPERACAO, NOMES_PROVENTO, Ativo, sugerir_classe
 from investe.projecoes import por_cota_12m
@@ -80,7 +81,7 @@ with _aba1:
         st.dataframe(
             pd.DataFrame(
                 [
-                    {"Data-com": ui.data_br(p.data_com), "Data-ex": ui.data_br(p.data_ex), "Tipo": NOMES_PROVENTO[p.tipo],
+                    {"Último dia p/ ter direito": ui.data_br(p.data_com), "Data-ex": ui.data_br(p.data_ex), "Tipo": NOMES_PROVENTO[p.tipo],
                      "Por cota": ui.num(p.valor_por_cota, 4), "Fonte": p.fonte}
                     for p in sorted(lista, key=lambda p: p.data_com, reverse=True)[:24]
                 ]
@@ -97,14 +98,14 @@ with _aba2:
     if fund.ok:
         f = fund.valor
         itens = [
-            ("P/L", ui.num(f.get("pl"))), ("P/VP", ui.num(f.get("pvp"))), ("ROE", ui.pct(f.get("roe"))),
-            ("Margem líquida", ui.pct(f.get("margem_liquida"))), ("Payout", ui.pct(f.get("payout"))),
-            ("Setor", f.get("setor") or "—"),
+            ("pl", ui.num(f.get("pl"), 1)), ("pvp", ui.num(f.get("pvp"))), ("roe", ui.pct(f.get("roe"))),
+            ("payout", ui.pct(f.get("payout"))),
         ]
-        cols = st.columns(3)
-        for i, (nome, valor) in enumerate(itens):
-            cols[i % 3].metric(nome, valor)
-        st.caption(f"Fonte: {fund.fonte}. Para FIIs, o Yahoo costuma não ter P/VP e outros indicadores.")
+        cols = st.columns(2)
+        for i, (chave, valor) in enumerate(itens):
+            cols[i % 2].metric(nome(chave), valor, help=ajuda(chave))
+        st.caption(f"Setor: {f.get('setor') or '—'}. Margem de lucro: {ui.pct(f.get('margem_liquida'))}. Fonte: {fund.fonte}. "
+                   "Para fundos imobiliários, o Yahoo costuma não ter esses números.")
     else:
         st.caption(fund.aviso or "Indicadores indisponíveis.")
 

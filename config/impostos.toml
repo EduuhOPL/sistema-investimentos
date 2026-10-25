@@ -30,15 +30,29 @@ renda_anual_minima = 600000.00
 renda_anual_teto = 1200000.00
 aliquota_maxima = 0.10
 
-# --- Usado a partir da Fase 2 (apuração de IR sobre vendas) ---
+# --- Imposto sobre vendas (apuração mensal e DARF) ---
 [acoes]
+# Alíquotas de ações, BDRs e fundos de índice (ETF). Só ações (e units) têm a isenção de R$ 20 mil.
 aliquota_swing = 0.15
 aliquota_day_trade = 0.20
 isencao_vendas_mensais = 20000.00
+# Se as vendas de compra-e-venda no mesmo dia entram na soma dos R$ 20 mil.
+# true é o jeito mais conservador (a isenção fica mais difícil). Confirme com seu contador.
+day_trade_conta_no_limite = true
+# Perda de venda comum em mês isento pode ser abatida de lucros futuros
+prejuizo_mes_isento_compensa = true
 
 [fii_venda]
+# Venda de cotas de fundo imobiliário: 20%, comum ou no mesmo dia, sem isenção
 aliquota = 0.20
 
-[etf]
-aliquota_swing = 0.15
-aliquota_day_trade = 0.20
+[irrf]
+# Antecipação descontada pela corretora ("dedo-duro"). Estimativa: o valor real está na nota de corretagem.
+swing = 0.00005
+day_trade = 0.01
+dispensa_ate = 1.00
+
+[darf]
+codigo = "6015"
+# DARF abaixo desse valor não é pago: acumula para o mês seguinte
+minimo = 10.00

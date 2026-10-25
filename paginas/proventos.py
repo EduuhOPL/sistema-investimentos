@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from investe import ui
+from investe.textos import ajuda, nome
 from investe.impostos import verificar_limite_dividendos
 from investe.modelos import FONTE_MANUAL, NOMES_PROVENTO, TIPOS_PROVENTO, Provento
 from investe.proventos import por_mes, total_liquido
@@ -100,7 +101,7 @@ with _aba2:
         m_ticker = c1.selectbox("Ativo", tickers, key="pm_ticker")
         m_tipo = c2.selectbox("Tipo", TIPOS_PROVENTO, format_func=NOMES_PROVENTO.get, key="pm_tipo")
         c3, c4 = st.columns(2)
-        m_com = c3.date_input("Data-com", value=dia, format="DD/MM/YYYY", key="pm_com")
+        m_com = c3.date_input("Último dia para ter direito (data-com)", value=dia, format="DD/MM/YYYY", key="pm_com", help=ajuda("data_com"))
         m_pag = c4.date_input("Data de pagamento", value=None, format="DD/MM/YYYY", key="pm_pag")
         m_valor = st.number_input("Valor por cota (R$, bruto)", min_value=0.0, step=0.0001, format="%.6f", key="pm_valor")
         if st.button("Salvar provento", type="primary"):

@@ -56,6 +56,7 @@ class Dados:
         ttl: dict | None = None,
         demonstracao: bool = False,
         fontes_lista: list[Provedor] | None = None,
+        fonte_tesouro=None,
     ):
         self.banco = banco
         self.fontes_cotacao = fontes_cotacao
@@ -67,6 +68,7 @@ class Dados:
         self.ttl = ttl or TTL
         self.demonstracao = demonstracao
         self.fontes_lista = fontes_lista or []
+        self.fonte_tesouro = fonte_tesouro
         self.log = obter_log()
 
     # ---------- Fábricas ----------
@@ -74,6 +76,7 @@ class Dados:
     def padrao(cls, banco: Banco, token_brapi: str | None = None) -> "Dados":
         from .bcb import BancoCentral
         from .brapi import Brapi
+        from .tesouro import TesouroDireto
         from .yahoo import Yahoo
 
         yahoo = Yahoo()
@@ -86,6 +89,7 @@ class Dados:
             fontes_fundamentos=[yahoo],
             fonte_macro=BancoCentral(),
             fontes_lista=[brapi],
+            fonte_tesouro=TesouroDireto(),
         )
 
     @classmethod
@@ -93,7 +97,7 @@ class Dados:
         from .exemplo import Exemplo
 
         ex = Exemplo(hoje)
-        return cls(banco, [ex], [ex], [ex], [ex], ex, demonstracao=True, fontes_lista=[ex])
+        return cls(banco, [ex], [ex], [ex], [ex], ex, demonstracao=True, fontes_lista=[ex], fonte_tesouro=ex)
 
     # ---------- Mecânica comum ----------
     def _tentar(self, fontes: list[Provedor], metodo: str, *args):
@@ -245,3 +249,39 @@ class Dados:
             lambda df: df.to_dict(orient="records"),
             lambda registros: pd.DataFrame(registros),
         )
+
+    # ---------- Economia ----------
+    def acumulado_12m(self, nome: str) -> Resultado[tuple[date, float]]:
+        """Índice mensal (ex.: IGPM) acumulado nos últimos 12 meses, em %."""
+        hoje = self.relogio().date()
+        r = self.serie_macro(nome, hoje - timedelta(days=430))
+        if not r.ok or len(r.valor) < 12:
+            return Resultado(None, aviso=r.aviso or "dados insuficientes")
+        s = r.valor.sort_index().iloc[-12:]
+        acumulado = (float((1 + s / 100).prod()) - 1) * 100
+        return Resultado((s.index[-1], acumulado), r.fonte, r.atualizado_em, r.aviso)
+
+    def tesouro(self) -> Resultado[pd.DataFrame]:
+        def buscar():
+            if self.fonte_tesouro is None:
+                raise ErroFonte("sem fonte do Tesouro")
+            try:
+                return self.fonte_tesouro.titulos(), self.fonte_tesouro.nome
+            except ErroFonte:
+                raise
+            except Exception as e:
+                self.log.exception("Tesouro erro inesperado")
+                raise ErroFonte(f"erro inesperado ({type(e).__name__})") from e
+
+        def para_json(df):
+            return [{k: (v.isoformat() if isinstance(v, date) else v) for k, v in linha.items()}
+                    for linha in df.to_dict(orient="records")]
+
+        def de_json(registros):
+            df = pd.DataFrame(registros)
+            for col in ("vencimento", "data_base"):
+                if col in df:
+                    df[col] = pd.to_datetime(df[col]).dt.date
+            return df
+
+        return self._com_cache("tesouro:titulos", "macro", buscar, para_json, de_json)

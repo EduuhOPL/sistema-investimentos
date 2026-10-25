@@ -1,6 +1,7 @@
 import streamlit as st
 
-from investe import ui
+from investe import ui, visual
+from investe.textos import ajuda, nome
 from investe.carteira import ErroOperacao, checar_nova_operacao
 from investe.modelos import COMPRA, NOMES_CLASSES, Operacao
 from investe.projecoes import projetar, resumir
@@ -27,7 +28,7 @@ if not info.preco:
 
 c1, c2 = st.columns(2)
 c1.metric(info.nome, ui.brl(info.preco), ui.pct(info.variacao) if info.variacao is not None else None)
-c2.metric("DY 12 meses", ui.pct(info.dy_12m), f"{info.pagamentos_12m} pagamento(s)", delta_color="off")
+c2.metric(nome("dy"), ui.pct(info.dy_12m), f"pagou {info.pagamentos_12m}× em 12 meses", delta_color="off", help=ajuda("dy"))
 
 # ---- A compra ----
 modo = st.radio("Quanto comprar", ["Valor em reais", "Quantidade"], horizontal=True)
@@ -69,6 +70,13 @@ r = e_se_comprar(
 _aba0, _aba1, _aba2 = st.tabs(['O que muda', 'Pontos de atenção', 'Registrar compra'])
 
 with _aba0:
+    visual.frase(
+        f"Comprando {visual.b(ui.qtd(quantidade) + ' ' + ticker)} por {visual.b(ui.brl(r.custo_total))}, "
+        f"sua renda estimada em proventos passa de {visual.b(ui.brl(r.renda_mensal_antes))} para "
+        f"{visual.b(ui.brl(r.renda_mensal_depois) + ' por mês')} (mais {ui.brl(r.renda_mensal_extra)})."
+        + (f" O mesmo dinheiro na renda fixa (CDI) renderia cerca de {visual.b(ui.brl(r.cdi_mensal_equivalente))} por mês."
+           if cdi.ok else "")
+    )
     m1, m2 = st.columns(2)
     m1.metric("Custo total", ui.brl(r.custo_total))
     m2.metric("Renda extra por mês", ui.brl(r.renda_mensal_extra), "estimada, líquida", delta_color="off")
@@ -101,7 +109,7 @@ with _aba1:
         atencao.append(f"{ticker} não pagou proventos nos últimos 12 meses; a renda extra estimada é zero.")
     if info.dy_12m and info.dy_12m > 15:
         atencao.append(
-            f"DY de {ui.pct(info.dy_12m, 1)} é alto. Pode vir de um pagamento extraordinário ou de queda no preço; "
+            f"Retorno em proventos de {ui.pct(info.dy_12m, 1)} é alto. Pode vir de um pagamento extraordinário ou de queda no preço; "
             "confira o histórico em Pesquisar ativo."
         )
     if r.peso_depois and r.peso_depois > 25 and resumo.valor_mercado > 0:

@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from investe import ui
+from investe.textos import ajuda, nome
 from investe.simuladores import base_100, com_valor_investido
 
 st.title("Comparar ativos")
@@ -43,8 +44,8 @@ with _aba0:
         cotas, renda = com_valor_investido(valor, i.preco, i.liquido_12m)
         linhas.append(
             {
-                "Ativo": t, "Preço": i.preco, "Dia": i.variacao, "DY 12m": i.dy_12m,
-                "Pagamentos 12m": i.pagamentos_12m, "P/L": ui.num(f.get("pl")), "P/VP": ui.num(f.get("pvp")),
+                "Ativo": t, "Preço": i.preco, "Hoje": i.variacao, nome("dy"): i.dy_12m,
+                "Pagamentos em 12 meses": i.pagamentos_12m, nome("pl"): ui.num(f.get("pl"), 1), nome("pvp"): ui.num(f.get("pvp")),
                 f"Preço em {periodo}": retorno, "Cotas": cotas, "Renda/mês": renda,
             }
         )
@@ -52,14 +53,14 @@ with _aba0:
     exibir = tabela.copy().astype(object)
     for linha in ["Preço", "Renda/mês"]:
         exibir.loc[linha] = [ui.brl(x) for x in tabela.loc[linha]]
-    for linha in ["Dia", "DY 12m", f"Preço em {periodo}"]:
+    for linha in ["Hoje", nome("dy"), f"Preço em {periodo}"]:
         exibir.loc[linha] = [ui.pct(x) for x in tabela.loc[linha]]
     exibir.loc["Cotas"] = [ui.qtd(x) for x in tabela.loc["Cotas"]]
     exibir = exibir.rename(index={"Cotas": f"Cotas com {ui.brl(valor)}", "Renda/mês": f"Renda/mês com {ui.brl(valor)}"})
     st.dataframe(exibir)
     st.caption(
-        "DY 12m = proventos brutos de 12 meses ÷ preço de hoje. Renda/mês = proventos líquidos dos últimos 12 meses ÷ 12. "
-        "P/L e P/VP: Yahoo Finance (costuma faltar para FIIs)."
+        f"{nome('dy')}: proventos dos últimos 12 meses ÷ preço de hoje. Renda/mês: proventos líquidos dos últimos 12 meses ÷ 12. "
+        "Números das empresas: Yahoo Finance (costumam faltar para fundos imobiliários)."
     )
 
 
