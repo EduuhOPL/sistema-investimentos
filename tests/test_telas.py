@@ -210,4 +210,5 @@ def test_contas_por_email_separam_os_dados(banco_app, monkeypatch):
     assert banco_app.contar_operacoes("u-ana") == 5 and banco_app.contar_operacoes(USUARIO_LOCAL) == 0
     at.switch_page("paginas/configuracoes.py").run()
     assert not at.exception, at.exception
-    assert any(s.value == "Minha conta" for s in at.subheader)
+    assert "Minha conta" in [t.label for t in at.tabs]
+    assert "Sistema" in [t.label for t in at.tabs]  # dono vê a aba de sistema

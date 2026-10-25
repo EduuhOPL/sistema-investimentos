@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from investe.acesso import barra_lateral, exigir_login
+from investe.acesso import exigir_login
 
 st.set_page_config(page_title="Meus Investimentos", page_icon=":material/savings:", layout="wide")
 
@@ -24,12 +24,11 @@ paginas = {
         st.Page("paginas/proventos.py", title="Proventos", icon=":material/payments:"),
         st.Page("paginas/renda_passiva.py", title="Renda passiva", icon=":material/trending_up:"),
     ],
-    "Ferramentas": [
+    "Mais": [
         st.Page("paginas/ativo.py", title="Pesquisar ativo", icon=":material/search:"),
         st.Page("paginas/configuracoes.py", title="Configurações", icon=":material/settings:"),
     ],
 }
 
-navegacao = st.navigation(paginas)
-barra_lateral()
-navegacao.run()
+# Menu em abas no topo (no celular, vira um menu compacto)
+st.navigation(paginas, position="top").run()

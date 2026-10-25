@@ -60,56 +60,63 @@ r = e_se_comprar(
     renda_anual_carteira=resumo.renda_anual, cdi_aa=cdi_aa,
 )
 
-st.subheader("O que muda")
-m1, m2 = st.columns(2)
-m1.metric("Custo total", ui.brl(r.custo_total))
-m2.metric("Renda extra por mês", ui.brl(r.renda_mensal_extra), "estimada, líquida", delta_color="off")
-m3, m4 = st.columns(2)
-m3.metric("Sua renda mensal", ui.brl(r.renda_mensal_depois),
-          f"era {ui.brl(r.renda_mensal_antes)}", delta_color="off")
-m4.metric("Preço médio", ui.brl(r.preco_medio_depois),
-          f"era {ui.brl(r.preco_medio_antes)}" if r.preco_medio_antes else "primeira compra", delta_color="off")
-m5, m6 = st.columns(2)
-m5.metric(f"Peso de {ticker} na carteira", ui.pct(r.peso_depois, 1),
-          f"era {ui.pct(r.peso_antes, 1)}" if r.peso_antes is not None else None, delta_color="off")
-m6.metric("Proventos devolvem o valor em",
-          f"{ui.num(r.anos_para_se_pagar, 1)} anos" if r.anos_para_se_pagar else "—",
-          "sem contar valorização", delta_color="off")
+_aba0, _aba1, _aba2 = st.tabs(['O que muda', 'Pontos de atenção', 'Registrar compra'])
 
-if cdi.ok:
-    diferenca = r.renda_mensal_extra - r.cdi_mensal_equivalente
-    st.write(
-        f"**Comparação:** o mesmo {ui.brl(r.custo_total)} no CDI ({ui.pct(cdi_aa)} a.a.) renderia cerca de "
-        f"{ui.brl(r.cdi_mensal_equivalente)} por mês, já descontados 15% de IR. Em proventos, a compra gera "
-        f"{ui.brl(r.renda_mensal_extra)} por mês ({'mais' if diferenca >= 0 else 'menos'} {ui.brl(abs(diferenca))}). "
-        "O resultado da ação ou do FII também depende de quanto a cota valorizar ou cair, o que o CDI não tem."
+with _aba0:
+    m1, m2 = st.columns(2)
+    m1.metric("Custo total", ui.brl(r.custo_total))
+    m2.metric("Renda extra por mês", ui.brl(r.renda_mensal_extra), "estimada, líquida", delta_color="off")
+    m3, m4 = st.columns(2)
+    m3.metric("Sua renda mensal", ui.brl(r.renda_mensal_depois),
+              f"era {ui.brl(r.renda_mensal_antes)}", delta_color="off")
+    m4.metric("Preço médio", ui.brl(r.preco_medio_depois),
+              f"era {ui.brl(r.preco_medio_antes)}" if r.preco_medio_antes else "primeira compra", delta_color="off")
+    m5, m6 = st.columns(2)
+    m5.metric(f"Peso de {ticker} na carteira", ui.pct(r.peso_depois, 1),
+              f"era {ui.pct(r.peso_antes, 1)}" if r.peso_antes is not None else None, delta_color="off")
+    m6.metric("Proventos devolvem o valor em",
+              f"{ui.num(r.anos_para_se_pagar, 1)} anos" if r.anos_para_se_pagar else "—",
+              "sem contar valorização", delta_color="off")
+
+    if cdi.ok:
+        diferenca = r.renda_mensal_extra - r.cdi_mensal_equivalente
+        st.write(
+            f"**Comparação:** o mesmo {ui.brl(r.custo_total)} no CDI ({ui.pct(cdi_aa)} a.a.) renderia cerca de "
+            f"{ui.brl(r.cdi_mensal_equivalente)} por mês, já descontados 15% de IR. Em proventos, a compra gera "
+            f"{ui.brl(r.renda_mensal_extra)} por mês ({'mais' if diferenca >= 0 else 'menos'} {ui.brl(abs(diferenca))}). "
+            "O resultado da ação ou do FII também depende de quanto a cota valorizar ou cair, o que o CDI não tem."
+        )
+
+
+with _aba1:
+    # ---- Pontos de atenção (fatos, não recomendação) ----
+    atencao = []
+    if info.pagamentos_12m == 0:
+        atencao.append(f"{ticker} não pagou proventos nos últimos 12 meses; a renda extra estimada é zero.")
+    if info.dy_12m and info.dy_12m > 15:
+        atencao.append(
+            f"DY de {ui.pct(info.dy_12m, 1)} é alto. Pode vir de um pagamento extraordinário ou de queda no preço; "
+            "confira o histórico em Pesquisar ativo."
+        )
+    if r.peso_depois and r.peso_depois > 25 and resumo.valor_mercado > 0:
+        atencao.append(f"{ticker} passaria a ser {ui.pct(r.peso_depois, 0)} da carteira, uma concentração alta num só ativo.")
+    if info.ativo.classe == "ACAO" and info.pagamentos_12m and info.pagamentos_12m < 4:
+        atencao.append("Ações costumam pagar de forma irregular; a média dos últimos 12 meses pode não se repetir.")
+    if atencao:
+        for a in atencao:
+            st.write(f"- {a}")
+    else:
+        st.write("Nenhum ponto de atenção com os dados de hoje.")
+
+    st.caption(
+        "Estimativa com base nos proventos dos últimos 12 meses e na cotação de hoje (até 15 min de atraso). "
+        "Não é recomendação de investimento."
     )
 
-# ---- Pontos de atenção (fatos, não recomendação) ----
-atencao = []
-if info.pagamentos_12m == 0:
-    atencao.append(f"{ticker} não pagou proventos nos últimos 12 meses; a renda extra estimada é zero.")
-if info.dy_12m and info.dy_12m > 15:
-    atencao.append(
-        f"DY de {ui.pct(info.dy_12m, 1)} é alto. Pode vir de um pagamento extraordinário ou de queda no preço; "
-        "confira o histórico em Pesquisar ativo."
-    )
-if r.peso_depois and r.peso_depois > 25 and resumo.valor_mercado > 0:
-    atencao.append(f"{ticker} passaria a ser {ui.pct(r.peso_depois, 0)} da carteira, uma concentração alta num só ativo.")
-if info.ativo.classe == "ACAO" and info.pagamentos_12m and info.pagamentos_12m < 4:
-    atencao.append("Ações costumam pagar de forma irregular; a média dos últimos 12 meses pode não se repetir.")
-if atencao:
-    st.subheader("Pontos de atenção")
-    for a in atencao:
-        st.write(f"- {a}")
 
-st.caption(
-    "Estimativa com base nos proventos dos últimos 12 meses e na cotação de hoje (até 15 min de atraso). "
-    "Não é recomendação de investimento."
-)
-
-# ---- Registrar ----
-with st.expander("Comprei: registrar na minha carteira", icon=":material/add_task:"):
+with _aba2:
+    # ---- Registrar ----
+    st.write("Se você fez a compra, registre aqui para ela entrar na sua carteira.")
     data_compra = st.date_input("Data da compra", value=dia, max_value=dia, format="DD/MM/YYYY")
     st.caption(f"{quantidade} × {ui.brl(preco)} + taxas {ui.brl(taxas)} · classe: {NOMES_CLASSES.get(info.ativo.classe)}")
     if st.button("Registrar compra", type="primary"):
@@ -123,3 +130,4 @@ with st.expander("Comprei: registrar na minha carteira", icon=":material/add_tas
             banco.salvar_ativo(info.ativo)
             banco.adicionar_operacao(ui.usuario(), op)
             st.toast("Compra registrada na carteira.", icon=":material/check_circle:")
+

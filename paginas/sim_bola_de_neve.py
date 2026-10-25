@@ -70,22 +70,45 @@ with st.expander("Aportes, inflação e cenários", icon=":material/tune:"):
 
 df, r = bola_de_neve(preco, dividendo, anos * 12, cotas_iniciais, aporte, valorizacao, cresc_div, inflacao)
 
-# ---- Resultado ----
-m1, m2 = st.columns(2)
-m1.metric("Número mágico", f"{magico} cotas")
-m2.metric("Você coloca no início", ui.brl(cotas_iniciais * preco))
-m3, m4 = st.columns(2)
-m3.metric(f"Cotas no mês {r.meses}", ui.num(r.cotas_fim, 0), f"começou com {cotas_iniciais}", delta_color="off")
-m4.metric(f"Renda no mês {r.meses}", ui.brl(r.renda_fim), f"{ui.brl(r.renda_fim_real)} em dinheiro de hoje", delta_color="off")
-m5, m6 = st.columns(2)
-m5.metric(f"Patrimônio no mês {r.meses}", ui.brl(r.patrimonio_fim),
-          f"{ui.brl(r.patrimonio_fim_real)} em dinheiro de hoje", delta_color="off")
-m6.metric("Multiplicador", f"{ui.num(r.multiplicador, 1)}x", f"sobre {ui.brl(r.total_aportado)} investidos", delta_color="off")
-if r.recorde_compra:
-    st.caption(f"Recorde: {r.recorde_compra} cotas compradas num mês (mês {r.mes_recorde}).")
-
-aba_graf, aba_nom, aba_hoje = st.tabs(["Gráfico", "Valores nominais", "Em dinheiro de hoje"])
+# ---- Resultado (em abas) ----
+aba_res, aba_nom, aba_hoje, aba_graf = st.tabs(["Resultado", "Tabela", "Em dinheiro de hoje", "Gráfico"])
 por_ano = df.groupby("Ano").last()
+moeda = ["Preço da cota", "Rendimento", "Aporte", "Sobra", "Patrimônio", "Rendimento (hoje)", "Patrimônio (hoje)"]
+
+with aba_res:
+    m1, m2 = st.columns(2)
+    m1.metric("Número mágico", f"{magico} cotas")
+    m2.metric("Você coloca no início", ui.brl(cotas_iniciais * preco))
+    m3, m4 = st.columns(2)
+    m3.metric(f"Cotas no mês {r.meses}", ui.num(r.cotas_fim, 0), f"começou com {cotas_iniciais}", delta_color="off")
+    m4.metric(f"Renda no mês {r.meses}", ui.brl(r.renda_fim), f"{ui.brl(r.renda_fim_real)} em dinheiro de hoje", delta_color="off")
+    m5, m6 = st.columns(2)
+    m5.metric(f"Patrimônio no mês {r.meses}", ui.brl(r.patrimonio_fim),
+              f"{ui.brl(r.patrimonio_fim_real)} em dinheiro de hoje", delta_color="off")
+    m6.metric("Multiplicador", f"{ui.num(r.multiplicador, 1)}x", f"sobre {ui.brl(r.total_aportado)} investidos", delta_color="off")
+    if r.recorde_compra:
+        st.caption(f"Recorde: {r.recorde_compra} cotas compradas num mês (mês {r.mes_recorde}).")
+
+with aba_nom:
+    mes_a_mes = st.toggle("Mostrar mês a mês (senão, o último mês de cada ano)", key="bn_mes_a_mes")
+    tabela = df if mes_a_mes else df.groupby("Ano").tail(1)
+    cols = ["Ano", "Mês", "Cotas", "Preço da cota", "Rendimento", "Cotas compradas", "Sobra", "Patrimônio"]
+    if aporte:
+        cols.insert(5, "Aporte")
+    st.dataframe(ui.formatar_para_exibir(tabela[cols], moeda, [], ["Cotas", "Cotas compradas"]), hide_index=True, height=420)
+    st.download_button(
+        "Baixar tabela (CSV)", df.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
+        file_name="bola_de_neve.csv", mime="text/csv", icon=":material/download:",
+    )
+
+with aba_hoje:
+    tabela_hoje = df if st.session_state.get("bn_mes_a_mes") else df.groupby("Ano").tail(1)
+    st.dataframe(
+        ui.formatar_para_exibir(tabela_hoje[["Ano", "Mês", "Cotas", "Rendimento (hoje)", "Patrimônio (hoje)"]], moeda, [], ["Cotas"]),
+        hide_index=True, height=420,
+    )
+    st.caption(f"Valores descontados por {ui.pct(inflacao)} de inflação ao ano.")
+
 with aba_graf:
     st.markdown("**Renda mensal ao fim de cada ano**")
     st.line_chart(por_ano[["Rendimento", "Rendimento (hoje)"]].rename(
@@ -93,25 +116,6 @@ with aba_graf:
     st.markdown("**Cotas**")
     st.area_chart(por_ano["Cotas"], height=200)
 
-mes_a_mes = st.toggle("Mostrar mês a mês (senão, o último mês de cada ano)")
-tabela = df if mes_a_mes else df.groupby("Ano").tail(1)
-moeda = ["Preço da cota", "Rendimento", "Aporte", "Sobra", "Patrimônio", "Rendimento (hoje)", "Patrimônio (hoje)"]
-with aba_nom:
-    cols = ["Ano", "Mês", "Cotas", "Preço da cota", "Rendimento", "Cotas compradas", "Sobra", "Patrimônio"]
-    if aporte:
-        cols.insert(5, "Aporte")
-    st.dataframe(ui.formatar_para_exibir(tabela[cols], moeda, [], ["Cotas", "Cotas compradas"]), hide_index=True, height=420)
-with aba_hoje:
-    st.dataframe(
-        ui.formatar_para_exibir(tabela[["Ano", "Mês", "Cotas", "Rendimento (hoje)", "Patrimônio (hoje)"]], moeda, [], ["Cotas"]),
-        hide_index=True, height=420,
-    )
-    st.caption(f"Valores descontados por {ui.pct(inflacao)} de inflação ao ano.")
-
-st.download_button(
-    "Baixar tabela (CSV)", df.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig"),
-    file_name="bola_de_neve.csv", mime="text/csv", icon=":material/download:",
-)
 st.caption(
     "Simulação com as premissas acima; na vida real preço e proventos mudam todo mês. "
     "Não considera taxas de corretagem nem impostos sobre vendas. Não é recomendação de investimento."

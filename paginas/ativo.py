@@ -41,81 +41,86 @@ else:
     st.error(cot.aviso or f"Não encontrei {ticker}.")
     st.stop()
 
-# ---- Histórico ----
-st.subheader("Histórico de preço")
-periodos = {"1 mês": 31, "6 meses": 183, "1 ano": 366, "5 anos": 5 * 366}
-escolha = st.segmented_control("Período", list(periodos), default="1 ano", key="ativo_periodo") or "1 ano"
-ajustado = st.toggle("Preço ajustado por proventos e desdobramentos", value=False)
-hist = dados.historico(ticker, ativo.bolsa, dia - timedelta(days=periodos[escolha]))
-if hist.ok and not hist.valor.empty:
-    coluna = "fechamento_ajustado" if ajustado else "fechamento"
-    serie = hist.valor.set_index("data")[coluna].rename("Preço (R$)")
-    serie.index = pd.to_datetime(serie.index)
-    st.line_chart(serie, height=280)
-    st.caption(f"Fonte: {hist.fonte or '—'}")
-    if hist.aviso:
-        st.warning(hist.aviso)
-else:
-    st.warning(hist.aviso or "Histórico indisponível.")
+_aba0, _aba1, _aba2 = st.tabs(['Preço', 'Proventos', 'Indicadores'])
 
-# ---- Proventos ----
-st.subheader("Proventos")
-sinc = dados.sincronizar_proventos(ativo, dia - timedelta(days=5 * 366))
-if sinc.aviso:
-    st.warning(sinc.aviso)
-lista = banco.listar_proventos(ui.usuario(), ticker)
-bruto, liquido, n = por_cota_12m(lista, ticker, dia, regras)
-k1, k2 = st.columns(2)
-k1.metric("Proventos por cota (12m)", ui.num(bruto, 4), help=f"{n} pagamento(s) nos últimos 12 meses")
-k2.metric("Dividend yield (12m)", ui.pct(bruto / cot.valor.preco * 100 if cot.valor.preco else None))
-if lista:
-    por_ano = pd.Series(
-        {ano: sum(p.valor_por_cota for p in lista if (p.data_ex or p.data_com).year == ano)
-         for ano in sorted({(p.data_ex or p.data_com).year for p in lista})}
-    )
-    por_ano.index = por_ano.index.astype(str)
-    st.bar_chart(por_ano.rename("R$ por cota"), height=220)
-    st.dataframe(
-        pd.DataFrame(
-            [
-                {"Data-com": ui.data_br(p.data_com), "Data-ex": ui.data_br(p.data_ex), "Tipo": NOMES_PROVENTO[p.tipo],
-                 "Por cota": ui.num(p.valor_por_cota, 4), "Fonte": p.fonte}
-                for p in sorted(lista, key=lambda p: p.data_com, reverse=True)[:24]
-            ]
-        ),
-        hide_index=True,
-    )
-else:
-    st.caption("Nenhum provento registrado nos últimos 5 anos.")
+with _aba0:
+    # ---- Histórico ----
+    periodos = {"1 mês": 31, "6 meses": 183, "1 ano": 366, "5 anos": 5 * 366}
+    escolha = st.segmented_control("Período", list(periodos), default="1 ano", key="ativo_periodo") or "1 ano"
+    ajustado = st.toggle("Preço ajustado por proventos e desdobramentos", value=False)
+    hist = dados.historico(ticker, ativo.bolsa, dia - timedelta(days=periodos[escolha]))
+    if hist.ok and not hist.valor.empty:
+        coluna = "fechamento_ajustado" if ajustado else "fechamento"
+        serie = hist.valor.set_index("data")[coluna].rename("Preço (R$)")
+        serie.index = pd.to_datetime(serie.index)
+        st.line_chart(serie, height=280)
+        st.caption(f"Fonte: {hist.fonte or '—'}")
+        if hist.aviso:
+            st.warning(hist.aviso)
+    else:
+        st.warning(hist.aviso or "Histórico indisponível.")
 
-# ---- Fundamentos ----
-st.subheader("Indicadores")
-fund = dados.fundamentos(ativo)
-if fund.ok:
-    f = fund.valor
-    itens = [
-        ("P/L", ui.num(f.get("pl"))), ("P/VP", ui.num(f.get("pvp"))), ("ROE", ui.pct(f.get("roe"))),
-        ("Margem líquida", ui.pct(f.get("margem_liquida"))), ("Payout", ui.pct(f.get("payout"))),
-        ("Setor", f.get("setor") or "—"),
-    ]
-    cols = st.columns(3)
-    for i, (nome, valor) in enumerate(itens):
-        cols[i % 3].metric(nome, valor)
-    st.caption(f"Fonte: {fund.fonte}. Para FIIs, o Yahoo costuma não ter P/VP e outros indicadores.")
-else:
-    st.caption(fund.aviso or "Indicadores indisponíveis.")
 
-# ---- Eventos ----
-eventos = dados.eventos(ativo)
-if eventos.ok and eventos.valor:
-    st.subheader("Desdobramentos e grupamentos")
-    minhas_ops = banco.listar_operacoes(ui.usuario(), ticker)
-    lancados = {(o.data.isoformat(), o.tipo) for o in minhas_ops}
-    tem_posicao = bool(minhas_ops)
-    for e in sorted(eventos.valor, key=lambda e: e["data"], reverse=True):
-        txt = f"{ui.data_br(pd.Timestamp(e['data']).date())}: {NOMES_OPERACAO[e['tipo']]}, fator {ui.num(e['fator'], 2)}"
-        if tem_posicao and (e["data"], e["tipo"]) not in lancados:
-            txt += " — não lançado na sua carteira"
-        st.write(f"- {txt}")
-    if tem_posicao:
-        st.caption("Se você tinha o ativo na data, lance o evento em Carteira → Lançar operação.")
+with _aba1:
+    # ---- Proventos ----
+    sinc = dados.sincronizar_proventos(ativo, dia - timedelta(days=5 * 366))
+    if sinc.aviso:
+        st.warning(sinc.aviso)
+    lista = banco.listar_proventos(ui.usuario(), ticker)
+    bruto, liquido, n = por_cota_12m(lista, ticker, dia, regras)
+    k1, k2 = st.columns(2)
+    k1.metric("Proventos por cota (12m)", ui.num(bruto, 4), help=f"{n} pagamento(s) nos últimos 12 meses")
+    k2.metric("Dividend yield (12m)", ui.pct(bruto / cot.valor.preco * 100 if cot.valor.preco else None))
+    if lista:
+        por_ano = pd.Series(
+            {ano: sum(p.valor_por_cota for p in lista if (p.data_ex or p.data_com).year == ano)
+             for ano in sorted({(p.data_ex or p.data_com).year for p in lista})}
+        )
+        por_ano.index = por_ano.index.astype(str)
+        st.bar_chart(por_ano.rename("R$ por cota"), height=220)
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {"Data-com": ui.data_br(p.data_com), "Data-ex": ui.data_br(p.data_ex), "Tipo": NOMES_PROVENTO[p.tipo],
+                     "Por cota": ui.num(p.valor_por_cota, 4), "Fonte": p.fonte}
+                    for p in sorted(lista, key=lambda p: p.data_com, reverse=True)[:24]
+                ]
+            ),
+            hide_index=True,
+        )
+    else:
+        st.caption("Nenhum provento registrado nos últimos 5 anos.")
+
+
+with _aba2:
+    # ---- Fundamentos ----
+    fund = dados.fundamentos(ativo)
+    if fund.ok:
+        f = fund.valor
+        itens = [
+            ("P/L", ui.num(f.get("pl"))), ("P/VP", ui.num(f.get("pvp"))), ("ROE", ui.pct(f.get("roe"))),
+            ("Margem líquida", ui.pct(f.get("margem_liquida"))), ("Payout", ui.pct(f.get("payout"))),
+            ("Setor", f.get("setor") or "—"),
+        ]
+        cols = st.columns(3)
+        for i, (nome, valor) in enumerate(itens):
+            cols[i % 3].metric(nome, valor)
+        st.caption(f"Fonte: {fund.fonte}. Para FIIs, o Yahoo costuma não ter P/VP e outros indicadores.")
+    else:
+        st.caption(fund.aviso or "Indicadores indisponíveis.")
+
+    # ---- Eventos ----
+    eventos = dados.eventos(ativo)
+    if eventos.ok and eventos.valor:
+        st.subheader("Desdobramentos e grupamentos")
+        minhas_ops = banco.listar_operacoes(ui.usuario(), ticker)
+        lancados = {(o.data.isoformat(), o.tipo) for o in minhas_ops}
+        tem_posicao = bool(minhas_ops)
+        for e in sorted(eventos.valor, key=lambda e: e["data"], reverse=True):
+            txt = f"{ui.data_br(pd.Timestamp(e['data']).date())}: {NOMES_OPERACAO[e['tipo']]}, fator {ui.num(e['fator'], 2)}"
+            if tem_posicao and (e["data"], e["tipo"]) not in lancados:
+                txt += " — não lançado na sua carteira"
+            st.write(f"- {txt}")
+        if tem_posicao:
+            st.caption("Se você tinha o ativo na data, lance o evento em Carteira → Lançar operação.")
+

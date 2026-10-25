@@ -152,10 +152,7 @@ def sair() -> None:
         cliente_auth().sair(sessao.access_token)
 
 
-def barra_lateral() -> None:
-    m = modo()
-    if m == "contas" and email_atual():
-        st.sidebar.caption(f"Conectado como {email_atual()}")
-    if m != "aberto" and st.sidebar.button("Sair", icon=":material/logout:"):
+def botao_sair() -> None:
+    if modo() != "aberto" and st.button("Sair", icon=":material/logout:"):
         sair()
         st.rerun()

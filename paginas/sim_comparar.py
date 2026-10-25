@@ -28,49 +28,55 @@ with st.spinner("Buscando dados…"):
     historicos = {t: dados.historico(t, infos[t].ativo.bolsa, inicio) for t in tickers}
     fundamentos = {t: dados.fundamentos(infos[t].ativo) for t in tickers}
 
-linhas, avisos = [], []
-for t in tickers:
-    i = infos[t]
-    avisos += [f"{t}: {a}" for a in i.avisos]
-    h = historicos[t]
-    retorno = None
-    if h.ok and len(h.valor) > 1:
-        retorno = (h.valor["fechamento"].iloc[-1] / h.valor["fechamento"].iloc[0] - 1) * 100
-    f = fundamentos[t].valor if fundamentos[t].ok else {}
-    cotas, renda = com_valor_investido(valor, i.preco, i.liquido_12m)
-    linhas.append(
-        {
-            "Ativo": t, "Preço": i.preco, "Dia": i.variacao, "DY 12m": i.dy_12m,
-            "Pagamentos 12m": i.pagamentos_12m, "P/L": ui.num(f.get("pl")), "P/VP": ui.num(f.get("pvp")),
-            f"Preço em {periodo}": retorno, "Cotas": cotas, "Renda/mês": renda,
-        }
-    )
-tabela = pd.DataFrame(linhas).set_index("Ativo").T
-exibir = tabela.copy().astype(object)
-for linha in ["Preço", "Renda/mês"]:
-    exibir.loc[linha] = [ui.brl(x) for x in tabela.loc[linha]]
-for linha in ["Dia", "DY 12m", f"Preço em {periodo}"]:
-    exibir.loc[linha] = [ui.pct(x) for x in tabela.loc[linha]]
-exibir.loc["Cotas"] = [ui.qtd(x) for x in tabela.loc["Cotas"]]
-exibir = exibir.rename(index={"Cotas": f"Cotas com {ui.brl(valor)}", "Renda/mês": f"Renda/mês com {ui.brl(valor)}"})
-st.dataframe(exibir)
-st.caption(
-    "DY 12m = proventos brutos de 12 meses ÷ preço de hoje. Renda/mês = proventos líquidos dos últimos 12 meses ÷ 12. "
-    "P/L e P/VP: Yahoo Finance (costuma faltar para FIIs)."
-)
+_aba0, _aba1 = st.tabs(['Tabela', 'Gráfico'])
 
-st.subheader(f"Preço nos últimos {periodo} (início = 100)")
-series = {}
-for t, h in historicos.items():
-    if h.ok and not h.valor.empty:
-        s = h.valor.set_index("data")["fechamento_ajustado"].fillna(h.valor.set_index("data")["fechamento"])
-        s.index = pd.to_datetime(s.index)
-        series[t] = base_100(s)
-if series:
-    st.line_chart(pd.DataFrame(series), height=300)
-    st.caption("Preço ajustado por proventos e desdobramentos, para comparar o retorno total.")
-else:
-    st.caption("Histórico indisponível agora.")
+with _aba0:
+    linhas, avisos = [], []
+    for t in tickers:
+        i = infos[t]
+        avisos += [f"{t}: {a}" for a in i.avisos]
+        h = historicos[t]
+        retorno = None
+        if h.ok and len(h.valor) > 1:
+            retorno = (h.valor["fechamento"].iloc[-1] / h.valor["fechamento"].iloc[0] - 1) * 100
+        f = fundamentos[t].valor if fundamentos[t].ok else {}
+        cotas, renda = com_valor_investido(valor, i.preco, i.liquido_12m)
+        linhas.append(
+            {
+                "Ativo": t, "Preço": i.preco, "Dia": i.variacao, "DY 12m": i.dy_12m,
+                "Pagamentos 12m": i.pagamentos_12m, "P/L": ui.num(f.get("pl")), "P/VP": ui.num(f.get("pvp")),
+                f"Preço em {periodo}": retorno, "Cotas": cotas, "Renda/mês": renda,
+            }
+        )
+    tabela = pd.DataFrame(linhas).set_index("Ativo").T
+    exibir = tabela.copy().astype(object)
+    for linha in ["Preço", "Renda/mês"]:
+        exibir.loc[linha] = [ui.brl(x) for x in tabela.loc[linha]]
+    for linha in ["Dia", "DY 12m", f"Preço em {periodo}"]:
+        exibir.loc[linha] = [ui.pct(x) for x in tabela.loc[linha]]
+    exibir.loc["Cotas"] = [ui.qtd(x) for x in tabela.loc["Cotas"]]
+    exibir = exibir.rename(index={"Cotas": f"Cotas com {ui.brl(valor)}", "Renda/mês": f"Renda/mês com {ui.brl(valor)}"})
+    st.dataframe(exibir)
+    st.caption(
+        "DY 12m = proventos brutos de 12 meses ÷ preço de hoje. Renda/mês = proventos líquidos dos últimos 12 meses ÷ 12. "
+        "P/L e P/VP: Yahoo Finance (costuma faltar para FIIs)."
+    )
+
+
+with _aba1:
+    st.caption(f"Preço nos últimos {periodo}, com início = 100.")
+    series = {}
+    for t, h in historicos.items():
+        if h.ok and not h.valor.empty:
+            s = h.valor.set_index("data")["fechamento_ajustado"].fillna(h.valor.set_index("data")["fechamento"])
+            s.index = pd.to_datetime(s.index)
+            series[t] = base_100(s)
+    if series:
+        st.line_chart(pd.DataFrame(series), height=300)
+        st.caption("Preço ajustado por proventos e desdobramentos, para comparar o retorno total.")
+    else:
+        st.caption("Histórico indisponível agora.")
+
 
 ui.mostrar_avisos(avisos)
 st.caption("Desempenho passado não garante resultado futuro. Não é recomendação de investimento.")
