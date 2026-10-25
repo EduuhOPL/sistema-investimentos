@@ -10,9 +10,9 @@ CSS = """
 @keyframes surgir { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes aparecer { from { opacity: 0; } to { opacity: 1; } }
 
-[data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"],
+[data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:not(:has(.st-key-barra_inferior)),
 [data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > [data-testid="stHorizontalBlock"],
-[data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"] {
+[data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:not(:has(.st-key-barra_inferior)) {
   animation: surgir .38s ease-out both;
 }
 [data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > *:nth-child(2) { animation-delay: .03s; }
@@ -21,6 +21,25 @@ CSS = """
 [data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > *:nth-child(5) { animation-delay: .12s; }
 [data-testid="stMainBlockContainer"] > div > [data-testid="stVerticalBlock"] > *:nth-child(n+6) { animation-delay: .15s; }
 [data-baseweb="tab-panel"] { animation: aparecer .25s ease-out; }
+
+/* ---------- Topo e rodapé fixos: só o meio rola ---------- */
+html, body { overscroll-behavior: none; }
+[data-testid="stApp"] { height: 100dvh; }
+[data-testid="stMain"] { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+[data-testid="stHeader"] {
+  position: fixed !important; top: 0; left: 0; right: 0; z-index: 999991;
+  background: #FFFFFF; border-bottom: 1px solid rgba(0, 0, 0, .06);
+  transform: translateZ(0);
+}
+/* A barra de baixo nunca anima, nunca esmaece durante a atualização e não herda movimento */
+.st-key-barra_inferior, .st-key-barra_inferior *,
+[data-testid="stLayoutWrapper"]:has(> .st-key-barra_inferior),
+[data-testid="stElementContainer"]:has(.st-key-barra_inferior),
+[data-stale="true"]:has(.st-key-barra_inferior) {
+  animation: none !important; transition: none !important; opacity: 1 !important;
+}
+[data-testid="stLayoutWrapper"]:has(> .st-key-barra_inferior),
+[data-testid="stElementContainer"]:has(.st-key-barra_inferior) { transform: none !important; filter: none !important; }
 
 /* ---------- Cartões de números ---------- */
 [data-testid="stMetric"] {
@@ -83,7 +102,9 @@ button[role="tab"] { white-space: nowrap; }
   box-shadow: 0 -4px 18px rgba(0, 0, 0, .18);
   border-radius: 18px 18px 0 0;
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
-  animation: aparecer .3s ease-out;
+  height: calc(68px + env(safe-area-inset-bottom)); box-sizing: border-box; overflow: hidden;
+  transform: translateZ(0);
+  will-change: transform;
 }
 .st-key-barra_inferior [data-testid="stPageLink"] a,
 .st-key-barra_inferior [data-testid="stPageLink"] a * { color: #FFFFFF !important; }
@@ -101,9 +122,10 @@ button[role="tab"] { white-space: nowrap; }
   min-height: 52px; padding: 4px 0; border-radius: 10px;
 }
 .st-key-barra_inferior [data-testid="stPageLink"] a p, .st-key-barra_inferior [data-testid="stPageLink"] a span { font-size: .74rem !important; line-height: 1.15; }
-.st-key-barra_inferior [data-testid="stPageLink"] a:active { transform: scale(.94); }
+.st-key-barra_inferior [data-testid="stPageLink"] a:active { background: rgba(255, 255, 255, .22) !important; }
 @media (min-width: 641px) { .st-key-barra_inferior { display: none; } }
 @media (prefers-color-scheme: dark) {
+  [data-testid="stHeader"] { background: #0E1117; border-bottom-color: rgba(255, 255, 255, .08); }
   [data-testid="stMetric"] { background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .1); }
 }
 
@@ -126,7 +148,9 @@ ITENS_BARRA = [
 def aplicar_estilo() -> None:
     from .visual import aplicar
 
-    st.html(CSS)
+    # st.markdown aplica o estilo já no primeiro desenho da tela (st.html aplica um instante depois),
+    # então a barra de baixo nasce no lugar certo, sem "pular".
+    st.markdown(CSS, unsafe_allow_html=True)
     aplicar()
 
 
