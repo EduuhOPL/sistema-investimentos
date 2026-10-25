@@ -192,7 +192,14 @@ class AuthFalso:
 
         if senha != "certa1234":
             raise ErroAuth("E-mail ou senha incorretos.")
-        return Sessao("u-ana", email)
+        return Sessao("u-ana", email, "acesso", "renovar-1")
+
+    def renovar(self, token):
+        from investe.autenticacao import ErroAuth, Sessao
+
+        if token != "renovar-1":
+            raise ErroAuth("Sessão expirada. Entre de novo.")
+        return Sessao("u-ana", "ana@x.com", "acesso", "renovar-2")
 
     def sair(self, token):
         pass
@@ -223,3 +230,26 @@ def test_contas_por_email_separam_os_dados(banco_app, monkeypatch):
     assert not at.exception, at.exception
     assert "Minha conta" in [t.label for t in at.tabs]
     assert "Sistema" in [t.label for t in at.tabs]  # dono vê a aba de sistema
+
+
+def test_manter_conectado_entra_sem_senha_e_sair_desliga(banco_app, monkeypatch):
+    from investe import acesso
+
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_CHAVE", "k")
+    monkeypatch.setattr(acesso, "cliente_auth", lambda: AuthFalso())
+    monkeypatch.setattr(acesso, "_cookie_salvo", lambda: "renovar-1")
+    at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=120)
+    at.run()
+    assert not at.exception, at.exception
+    assert at.title[0].value == "Mercado hoje"  # entrou direto pelo token salvo
+    assert acesso.CHAVE_USUARIO in at.session_state
+    at.switch_page("paginas/configuracoes.py").run()
+    next(b for b in at.button if b.label == "Sair").click().run()
+    assert at.title[0].value == "Meus Investimentos"  # não entra de novo sozinho depois de Sair
+
+    monkeypatch.setattr(acesso, "_cookie_salvo", lambda: "vencido")
+    at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=120)
+    at.run()
+    assert not at.exception, at.exception
+    assert at.title[0].value == "Meus Investimentos"

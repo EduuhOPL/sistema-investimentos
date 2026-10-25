@@ -89,6 +89,14 @@ class SupabaseAuth:
             raise ErroAuth("Resposta inesperada do serviço de login.")
         return Sessao(usuario["id"], usuario.get("email", email), dados.get("access_token"), dados.get("refresh_token"))
 
+    def renovar(self, refresh_token: str) -> Sessao:
+        """Entra de novo sem senha, com o token guardado no aparelho ("manter conectado")."""
+        dados = self._req("POST", "/token", {"refresh_token": refresh_token}, {"grant_type": "refresh_token"})
+        usuario = dados.get("user") or {}
+        if not usuario.get("id"):
+            raise ErroAuth("Sessão expirada. Entre de novo.")
+        return Sessao(usuario["id"], usuario.get("email", ""), dados.get("access_token"), dados.get("refresh_token"))
+
     def cadastrar(self, email: str, senha: str, redirecionar: str | None = None) -> Sessao | None:
         """Cria a conta. Devolve a sessão se já puder entrar; None se precisar confirmar o e-mail."""
         if len(senha) < SENHA_MINIMA:

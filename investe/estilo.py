@@ -73,11 +73,20 @@ button[role="tab"] { white-space: nowrap; }
 /* ---------- Barra inferior (só no celular) ---------- */
 .st-key-barra_inferior {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 999990;
-  background: rgba(255, 255, 255, .96);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  border-top: 1px solid rgba(0, 0, 0, .08);
-  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+  background: #1B7F5B;
+  box-shadow: 0 -4px 18px rgba(0, 0, 0, .18);
+  border-radius: 18px 18px 0 0;
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
   animation: aparecer .3s ease-out;
+}
+.st-key-barra_inferior [data-testid="stPageLink"] a,
+.st-key-barra_inferior [data-testid="stPageLink"] a * { color: #FFFFFF !important; }
+.st-key-barra_inferior [data-testid="stPageLink"] a [data-testid="stIconMaterial"] { font-size: 1.4rem !important; }
+.st-key-barra_inferior [data-testid="stPageLink"] a:hover { background: rgba(255, 255, 255, .14) !important; }
+.st-key-barra_inferior [data-testid="stPageLink"] a[aria-current="page"],
+.st-key-barra_inferior [data-testid="stPageLink"] a.active,
+.st-key-barra_inferior [data-testid="stPageLink"] a[class*="active" i] {
+  background: rgba(255, 255, 255, .22) !important; font-weight: 600;
 }
 .st-key-barra_inferior [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 2px !important; }
 .st-key-barra_inferior [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 0 !important; width: auto !important; }
@@ -85,11 +94,10 @@ button[role="tab"] { white-space: nowrap; }
   flex-direction: column; justify-content: center; align-items: center; gap: 0;
   min-height: 52px; padding: 4px 0; border-radius: 10px;
 }
-.st-key-barra_inferior [data-testid="stPageLink"] a span { font-size: .72rem !important; line-height: 1.1; }
+.st-key-barra_inferior [data-testid="stPageLink"] a p, .st-key-barra_inferior [data-testid="stPageLink"] a span { font-size: .74rem !important; line-height: 1.15; }
 .st-key-barra_inferior [data-testid="stPageLink"] a:active { transform: scale(.94); }
 @media (min-width: 641px) { .st-key-barra_inferior { display: none; } }
 @media (prefers-color-scheme: dark) {
-  .st-key-barra_inferior { background: rgba(14, 17, 23, .96); border-top-color: rgba(255, 255, 255, .1); }
   [data-testid="stMetric"] { background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .1); }
 }
 

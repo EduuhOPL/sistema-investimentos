@@ -53,3 +53,12 @@ def test_cadastro_com_e_sem_confirmacao():
     assert SupabaseAuth("https://x.supabase.co", "k", direto).cadastrar("c@d.com", "senha1234").id == "u2"
     with pytest.raises(ErroAuth, match="fraca"):
         SupabaseAuth("https://x.supabase.co", "k", SessaoFalsa([])).cadastrar("a@b.com", "123")
+
+
+def test_renovar_sessao_com_token_salvo():
+    s = SessaoFalsa([Resposta(200, {"access_token": "t2", "refresh_token": "r2", "user": {"id": "u1", "email": "a@b.com"}})])
+    sessao = SupabaseAuth("https://x.supabase.co", "k", s).renovar("r1")
+    assert (sessao.id, sessao.refresh_token) == ("u1", "r2")
+    assert s.chamadas[0][2] == {"refresh_token": "r1"} and s.chamadas[0][3] == {"grant_type": "refresh_token"}
+    with pytest.raises(ErroAuth):
+        SupabaseAuth("https://x.supabase.co", "k", SessaoFalsa([Resposta(400, {"error_code": "refresh_token_not_found"})])).renovar("x")

@@ -9,7 +9,9 @@ Três modos, decididos pelos Secrets:
 from __future__ import annotations
 
 import hmac
+import json
 import time
+from urllib.parse import quote, unquote
 
 import streamlit as st
 
@@ -19,6 +21,10 @@ from .segredos import segredo
 
 CHAVE_SESSAO = "acesso_liberado"
 CHAVE_USUARIO = "usuario_sessao"
+
+# "Manter conectado": guarda no aparelho um token de renovação do Supabase (nunca a senha)
+COOKIE = "investe_sessao"
+DIAS_CONECTADO = 30
 
 
 def modo() -> str:
@@ -47,6 +53,47 @@ def senha_confere(digitada: str, correta: str) -> bool:
     return hmac.compare_digest(digitada.encode("utf-8"), correta.encode("utf-8"))
 
 
+# ---------- Manter conectado ----------
+def _cookie_salvo() -> str | None:
+    try:
+        valor = st.context.cookies.get(COOKIE)
+    except Exception:
+        return None
+    return unquote(valor) if valor else None
+
+
+def _agendar_cookie(valor: str | None) -> None:
+    """O cookie é gravado na próxima execução (a atual pode ser interrompida por um rerun)."""
+    st.session_state["cookie_pendente"] = valor or ""
+
+
+def _gravar_cookie_pendente() -> None:
+    if "cookie_pendente" not in st.session_state:
+        return
+    valor = st.session_state.pop("cookie_pendente")
+    idade = DIAS_CONECTADO * 86400 if valor else 0
+    cookie = f"{COOKIE}={quote(valor, safe='')}; Max-Age={idade}; Path=/; Secure; SameSite=Lax"
+    st.html(f"<script>document.cookie = {json.dumps(cookie)};</script>", unsafe_allow_javascript=True)
+
+
+def _entrar_pelo_cookie() -> bool:
+    """Tenta entrar com o token salvo. Só uma vez por sessão e nunca logo depois de Sair."""
+    if st.session_state.get("tentou_cookie") or st.session_state.get("saiu"):
+        return False
+    st.session_state["tentou_cookie"] = True
+    token = _cookie_salvo()
+    if not token:
+        return False
+    try:
+        sessao = cliente_auth().renovar(token)
+    except ErroAuth:
+        _agendar_cookie(None)  # token vencido ou revogado: apaga do aparelho
+        _gravar_cookie_pendente()
+        return False
+    _ao_entrar(sessao, lembrar=True)
+    return True
+
+
 def _apresentacao() -> None:
     st.title("Meus Investimentos")
     st.write(
@@ -64,10 +111,11 @@ def _tela_contas(ao_entrar) -> None:
         with st.form("form_entrar"):
             email = st.text_input("E-mail", key="login_email")
             senha = st.text_input("Senha", type="password", key="login_senha")
-            ok = st.form_submit_button("Entrar", type="primary")
+            lembrar = st.checkbox("Manter conectado neste aparelho", value=True, key="login_lembrar")
+            ok = st.form_submit_button("Entrar", type="primary", width="stretch")
         if ok:
             try:
-                ao_entrar(auth.entrar(email, senha))
+                ao_entrar(auth.entrar(email, senha), lembrar)
             except ErroAuth as e:
                 time.sleep(1)
                 st.error(str(e))
@@ -93,7 +141,7 @@ def _tela_contas(ao_entrar) -> None:
                     st.error(str(e))
                 else:
                     if sessao:
-                        ao_entrar(sessao)
+                        ao_entrar(sessao, True)
                     else:
                         st.success("Conta criada. Enviamos um link de confirmação para o seu e-mail; depois é só entrar.")
     with esqueci:
@@ -109,8 +157,11 @@ def _tela_contas(ao_entrar) -> None:
                 st.success("Se existir uma conta com esse e-mail, enviamos um link para criar uma senha nova.")
 
 
-def _ao_entrar(sessao: Sessao) -> None:
+def _ao_entrar(sessao: Sessao, lembrar: bool = False) -> None:
     st.session_state[CHAVE_USUARIO] = sessao
+    st.session_state.pop("saiu", None)
+    if lembrar and sessao.refresh_token:
+        _agendar_cookie(sessao.refresh_token)
     # Dados lançados antes do login por e-mail passam para a conta do dono
     dono = segredo("acesso", "email_dono")
     if dono and sessao.email.lower() == dono.lower():
@@ -126,7 +177,10 @@ def exigir_login() -> None:
     """Para a execução da página até a pessoa entrar."""
     m = modo()
     if m == "contas":
+        _gravar_cookie_pendente()
         if st.session_state.get(CHAVE_USUARIO):
+            return
+        if _entrar_pelo_cookie():
             return
         _tela_contas(_ao_entrar)
         st.stop()
@@ -148,6 +202,8 @@ def exigir_login() -> None:
 def sair() -> None:
     sessao: Sessao | None = st.session_state.pop(CHAVE_USUARIO, None)
     st.session_state.pop(CHAVE_SESSAO, None)
+    st.session_state["saiu"] = True
+    _agendar_cookie(None)
     if sessao and modo() == "contas":
         cliente_auth().sair(sessao.access_token)
 
