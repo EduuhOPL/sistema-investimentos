@@ -14,18 +14,17 @@ ui.selo_demo()
 dados, regras, dia = ui.obter_dados(), ui.regras(), ui.hoje()
 banco = dados.banco
 
-c1, c2 = st.columns([2, 1])
-ticker = c1.text_input("Código", value=st.session_state.get("ativo_ticker", ""), placeholder="Ex.: TAEE11").upper().strip()
-salvo = banco.obter_ativo(ticker) if ticker else None
-classe = c2.selectbox(
-    "Classe", CLASSES,
-    index=CLASSES.index(salvo.classe if salvo else sugerir_classe(ticker) if ticker else CLASSES[0]),
-    format_func=NOMES_CLASSES.get, key=f"ativo_classe_{ticker}",
-)
+ticker = ui.escolher_ticker("pa", "Código")
 if not ticker:
-    st.info("Digite o código de um ativo da B3 e tecle Enter.")
+    st.info("Toque num dos seus ativos ou digite o código de um ativo da B3.")
     st.stop()
-st.session_state["ativo_ticker"] = ticker
+salvo = banco.obter_ativo(ticker)
+classe = salvo.classe if salvo else sugerir_classe(ticker)
+if not salvo and ticker.endswith("11"):
+    classe = st.segmented_control(
+        "Tipo do ativo", CLASSES, default=classe, format_func=NOMES_CLASSES.get, key=f"ativo_classe_{ticker}",
+        help="Códigos terminados em 11 podem ser FII, ETF ou unit.",
+    ) or classe
 ativo = salvo or Ativo(ticker, classe)
 
 # ---- Cotação ----

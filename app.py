@@ -3,9 +3,11 @@
 import streamlit as st
 
 from investe.acesso import exigir_login
+from investe.estilo import aplicar_estilo, barra_inferior
 
 st.set_page_config(page_title="Meus Investimentos", page_icon=":material/savings:", layout="wide")
 
+aplicar_estilo()
 exigir_login()
 
 paginas = {
@@ -13,6 +15,7 @@ paginas = {
         st.Page("paginas/mercado.py", title="Mercado hoje", icon=":material/monitoring:", default=True),
     ],
     "Simuladores": [
+        st.Page("paginas/simuladores.py", title="Todos os simuladores", icon=":material/calculate:"),
         st.Page("paginas/sim_bola_de_neve.py", title="Bola de neve", icon=":material/ac_unit:"),
         st.Page("paginas/sim_comprar.py", title="E se eu comprar?", icon=":material/add_shopping_cart:"),
         st.Page("paginas/sim_meta.py", title="Meta de renda", icon=":material/flag:"),
@@ -30,5 +33,7 @@ paginas = {
     ],
 }
 
-# Menu em abas no topo (no celular, vira um menu compacto)
-st.navigation(paginas, position="top").run()
+# Menu em abas no topo; no celular, uma barra fixa embaixo com os atalhos principais
+navegacao = st.navigation(paginas, position="top")
+barra_inferior()
+navegacao.run()

@@ -301,3 +301,38 @@ def ir_para(pagina: str, ticker: str | None = None) -> None:
     if ticker:
         st.session_state["ativo_ticker"] = ticker
     st.switch_page(pagina)
+
+
+# ---------- Facilidades para celular ----------
+def atalhos_ativos(limite: int = 10) -> list[str]:
+    """Ativos da carteira + lista de acompanhamento, para tocar em vez de digitar."""
+    banco, dono = obter_banco(), usuario()
+    vistos: list[str] = []
+    for o in banco.listar_operacoes(dono):
+        if o.ticker not in vistos:
+            vistos.append(o.ticker)
+    for t in banco.pref_ler(dono, "acompanho", []) or []:
+        if t not in vistos:
+            vistos.append(t)
+    return vistos[:limite]
+
+
+def _copiar_atalho(chave: str) -> None:
+    escolhido = st.session_state.get(f"{chave}_atalho")
+    if escolhido:
+        st.session_state[f"{chave}_texto"] = escolhido
+
+
+def escolher_ticker(chave: str, rotulo: str = "Ativo", exemplo: str = "Ex.: TAEE11") -> str:
+    """Campo de código com atalhos tocáveis (seus ativos). Lembra o último ativo usado."""
+    st.session_state.setdefault(f"{chave}_texto", st.session_state.get("ativo_ticker", ""))
+    atalhos = atalhos_ativos()
+    if atalhos:
+        st.pills(
+            "Seus ativos", atalhos, selection_mode="single", key=f"{chave}_atalho",
+            on_change=_copiar_atalho, args=(chave,), label_visibility="collapsed",
+        )
+    ticker = st.text_input(rotulo, key=f"{chave}_texto", placeholder=exemplo).upper().strip()
+    if ticker:
+        st.session_state["ativo_ticker"] = ticker
+    return ticker

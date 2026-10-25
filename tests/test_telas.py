@@ -13,7 +13,7 @@ from investe.modelos import ACAO, COMPRA, ETF, FII, VENDA, Ativo, Operacao
 
 RAIZ = Path(__file__).resolve().parent.parent
 PAGINAS = [
-    "mercado", "sim_bola_de_neve", "sim_comprar", "sim_meta", "sim_comparar",
+    "mercado", "simuladores", "sim_bola_de_neve", "sim_comprar", "sim_meta", "sim_comparar",
     "inicio", "carteira", "proventos", "renda_passiva", "ativo", "configuracoes",
 ]
 
@@ -149,9 +149,20 @@ def test_bola_de_neve_tela_reproduz_planilha(banco_app):
     assert metricas["Patrimônio no mês 360"] == "R$ 51.207,66"
     assert metricas["Multiplicador"] == "89,8x"
     at.text_input[0].input("MXRF11").run()
-    next(b for b in at.button if b.label == "Usar dados de hoje").click().run()
+    next(b for b in at.button if b.label == "Usar preço e proventos de hoje").click().run()
     assert not at.exception, at.exception
     assert at.number_input(key="bn_preco").value != 7.13
+
+
+def test_barra_inferior_e_atalhos(banco_app):
+    popular(banco_app)
+    at = abrir("sim_comprar")
+    assert not at.exception, at.exception
+    rotulos = [l.label for l in at.get("page_link")]
+    assert {"Mercado", "Simular", "Carteira", "Buscar", "Conta"} <= set(rotulos)
+    at.get("button_group")[0].set_value("PETR4").run()
+    assert at.text_input(key="sc_texto").value == "PETR4"
+    assert not at.exception, at.exception
 
 
 def test_simular_e_registrar_compra(banco_app):

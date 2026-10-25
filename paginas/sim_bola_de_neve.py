@@ -13,11 +13,8 @@ st.write(
 dados, regras = ui.obter_dados(), ui.regras()
 
 # ---- Puxar dados reais ----
-c1, c2 = st.columns([2, 1])
-ticker = c1.text_input("Ativo (opcional)", value=st.session_state.get("ativo_ticker", ""), placeholder="Ex.: MXRF11")
-c2.write("")
-c2.write("")
-if c2.button("Usar dados de hoje", icon=":material/download:", disabled=not ticker.strip()):
+ticker = ui.escolher_ticker("bn", "Ativo (opcional)", "Ex.: MXRF11")
+if st.button("Usar preço e proventos de hoje", icon=":material/download:", disabled=not ticker, width="stretch"):
     with st.spinner("Buscando preço e proventos…"):
         info = ui.info_ativo(dados, regras, ticker)
     if info.preco and info.pagamentos_12m:

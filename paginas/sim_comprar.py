@@ -12,9 +12,9 @@ st.write("Veja o efeito de uma compra na sua renda, no preço médio e no peso d
 
 dados, regras, banco, dia = ui.obter_dados(), ui.regras(), ui.obter_banco(), ui.hoje()
 
-ticker = st.text_input("Ativo", value=st.session_state.get("ativo_ticker", ""), placeholder="Ex.: TAEE11").upper().strip()
+ticker = ui.escolher_ticker("sc")
 if not ticker:
-    st.info("Digite o código de um ativo da B3.")
+    st.info("Toque num dos seus ativos acima ou digite o código de um ativo da B3.")
     st.stop()
 st.session_state["ativo_ticker"] = ticker
 
@@ -34,7 +34,13 @@ modo = st.radio("Quanto comprar", ["Valor em reais", "Quantidade"], horizontal=T
 c1, c2 = st.columns(2)
 preco = c1.number_input("Preço por cota (R$)", min_value=0.01, value=float(round(info.preco, 2)), step=0.01, format="%.2f")
 if modo == "Valor em reais":
-    valor = c2.number_input("Valor (R$)", min_value=0.0, value=1000.0, step=100.0)
+    st.session_state.setdefault("sc_valor", 1000.0)
+    valor = c2.number_input("Valor (R$)", min_value=0.0, step=100.0, key="sc_valor")
+    st.pills(
+        "Valores rápidos", [500.0, 1000.0, 5000.0, 10000.0], format_func=ui.brl, key="sc_valor_rapido",
+        on_change=lambda: st.session_state.update(sc_valor=st.session_state["sc_valor_rapido"] or st.session_state["sc_valor"]),
+        label_visibility="collapsed",
+    )
     quantidade = int(valor // preco)
     st.caption(f"Dá {quantidade} cotas ({ui.brl(quantidade * preco)}).")
 else:
