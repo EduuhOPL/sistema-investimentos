@@ -7,7 +7,7 @@ from investe import ui
 from investe.projecoes import projetar, resumir
 from investe.proventos import total_liquido
 
-st.title("Visão geral")
+st.title("Minha carteira")
 ui.selo_demo()
 
 dados, regras, dia = ui.obter_dados(), ui.regras(), ui.hoje()
@@ -18,8 +18,12 @@ if v.erro:
     st.error(v.erro)
 
 if not v.abertas:
-    st.info("Sua carteira está vazia. Lance sua primeira compra para começar.", icon=":material/info:")
-    st.page_link("paginas/carteira.py", label="Ir para Carteira", icon=":material/add_circle:")
+    st.info(
+        "Sua carteira ainda está vazia. Lance uma compra que você já fez, "
+        "ou teste antes nos simuladores.", icon=":material/info:",
+    )
+    st.page_link("paginas/carteira.py", label="Lançar uma operação", icon=":material/add_circle:")
+    st.page_link("paginas/sim_comprar.py", label="Simular uma compra", icon=":material/add_shopping_cart:")
     ui.mostrar_avisos(v.avisos)
     st.stop()
 

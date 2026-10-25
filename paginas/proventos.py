@@ -102,13 +102,13 @@ with st.expander("Cadastrar provento manualmente", icon=":material/add:"):
         if not m_ticker or m_valor <= 0:
             st.error("Escolha o ativo e informe um valor maior que zero.")
         else:
-            banco.salvar_provento(Provento(m_ticker, m_tipo, m_com, m_valor, FONTE_MANUAL, data_pagamento=m_pag))
+            banco.salvar_provento(Provento(m_ticker, m_tipo, m_com, m_valor, FONTE_MANUAL, data_pagamento=m_pag), ui.usuario())
             st.toast("Provento salvo.", icon=":material/check_circle:")
             st.rerun()
 
 # ---- Correções ----
 with st.expander("Corrigir tipo, data de pagamento ou excluir", icon=":material/edit:"):
-    registros = [p for p in banco.listar_proventos() if p.ticker in v.ativos]
+    registros = [p for p in banco.listar_proventos(ui.usuario()) if p.ticker in v.ativos]
     if not registros:
         st.caption("Nada para corrigir.")
     else:
@@ -139,11 +139,11 @@ with st.expander("Corrigir tipo, data de pagamento ou excluir", icon=":material/
             mudou = 0
             for antes, depois in zip(base.itertuples(index=False), editado.itertuples(index=False)):
                 if depois.Excluir:
-                    banco.excluir_provento(int(depois.id))
+                    banco.excluir_provento(ui.usuario(), int(depois.id))
                     mudou += 1
                 elif depois.Tipo != antes.Tipo or depois.Pagamento != antes.Pagamento:
                     pag = pd.Timestamp(depois.Pagamento).date() if pd.notna(depois.Pagamento) else None
-                    banco.atualizar_provento(int(depois.id), depois.Tipo, pag)
+                    banco.atualizar_provento(ui.usuario(), int(depois.id), depois.Tipo, pag)
                     mudou += 1
             st.toast(f"{mudou} alteração(ões) salva(s).", icon=":material/check_circle:")
             st.rerun()

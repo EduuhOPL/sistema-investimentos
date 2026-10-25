@@ -17,6 +17,10 @@ SERIES = {
     "SELIC": 11,   # Selic diária, % ao dia
     "IPCA": 433,   # IPCA mensal, % ao mês
     "IGPM": 189,   # IGP-M mensal, % ao mês
+    "SELIC_META": 432,  # meta da Selic, % ao ano
+    "CDI_ANUAL": 4389,  # CDI anualizado (base 252), % ao ano
+    "IPCA_12M": 13522,  # IPCA acumulado em 12 meses, %
+    "DOLAR_PTAX": 1,    # dólar PTAX venda, R$
 }
 
 # O BCB limita consultas de séries diárias a janelas de até 10 anos; usamos 5.

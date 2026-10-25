@@ -117,6 +117,18 @@ class Exemplo(Provedor):
         self._checar()
         return []
 
+    def lista_mercado(self, tipo: str, limite: int) -> pd.DataFrame:
+        self._checar()
+        nomes = [t for t in PRECOS_BASE if t not in {"IBOV", "AAPL34"}]
+        nomes = [t for t in nomes if (t.endswith("11") and t not in {"TAEE11"}) == (tipo == "fund")]
+        extras = [f"EXMP{i}{'11' if tipo == 'fund' else '3'}" for i in range(1, 9)]
+        linhas = []
+        for t in (nomes + extras)[:limite]:
+            c = self.cotacao(t)
+            linhas.append({"ticker": t, "nome": f"{t} (fictício)", "preco": c.preco, "variacao": c.variacao_dia,
+                           "volume": 1e6 + _semente(t) % 9e6, "setor": "Exemplo"})
+        return pd.DataFrame(linhas)
+
     # Séries macro fictícias (mesmo formato da API do Banco Central)
     def serie(self, codigo: int, inicio: date, fim: date | None = None) -> pd.Series:
         self._checar()
@@ -124,5 +136,9 @@ class Exemplo(Provedor):
         if codigo in (12, 11):  # CDI/Selic diários
             dias = pd.bdate_range(inicio, fim)
             return pd.Series([0.0415] * len(dias), index=[d.date() for d in dias], dtype=float)
+        valores_fixos = {432: 10.75, 4389: 10.65, 13522: 4.4, 1: 5.42}
+        if codigo in valores_fixos:
+            dias = pd.bdate_range(inicio, fim)
+            return pd.Series([valores_fixos[codigo]] * len(dias), index=[d.date() for d in dias], dtype=float)
         meses = pd.date_range(date(inicio.year, inicio.month, 1), fim, freq="MS")
         return pd.Series([0.38] * len(meses), index=[m.date() for m in meses], dtype=float)

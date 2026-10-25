@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import pandas as pd
 import requests
 
 from ..modelos import Cotacao
@@ -59,6 +60,13 @@ class Brapi(Provedor):
             dados = self._get(f"/quote/{ticker}", {})
         return interpretar_cotacao(dados, ticker)
 
+    def lista_mercado(self, tipo: str, limite: int) -> pd.DataFrame:
+        """Lista do mercado ordenada por volume (não exige token). tipo: 'stock' ou 'fund'."""
+        dados = self._get(
+            "/quote/list", {"type": tipo, "sortBy": "volume", "sortOrder": "desc", "limit": limite}
+        )
+        return interpretar_lista(dados)
+
 
 def interpretar_cotacao(dados: dict, ticker: str) -> Cotacao:
     """Lê a resposta da brapi nos formatos v2 (results[].data) e v1 (results[])."""
@@ -100,3 +108,18 @@ def _float(v) -> float | None:
         return float(v) if v is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def interpretar_lista(dados: dict) -> pd.DataFrame:
+    itens = dados.get("stocks") or []
+    linhas = [
+        {
+            "ticker": i.get("stock"), "nome": i.get("name"), "preco": _float(i.get("close")),
+            "variacao": _float(i.get("change")), "volume": _float(i.get("volume")), "setor": i.get("sector"),
+        }
+        for i in itens
+        if i.get("stock")
+    ]
+    if not linhas:
+        raise ErroFonte("brapi: lista do mercado vazia")
+    return pd.DataFrame(linhas)

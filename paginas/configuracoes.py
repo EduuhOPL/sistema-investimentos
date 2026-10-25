@@ -4,7 +4,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from investe import __version__, ui
+from investe import __version__, acesso, ui
 from investe.carteira import ErroOperacao, calcular_posicoes, validar_operacao
 from investe import config
 from investe.modelos import CLASSES, FONTE_MANUAL, TIPOS_OPERACAO, TIPOS_PROVENTO, Ativo, Operacao, Provento, sugerir_classe
@@ -15,38 +15,45 @@ st.title("Configurações")
 ui.selo_demo()
 banco = ui.obter_banco()
 
-# ---- Token brapi ----
-st.subheader("Token da brapi (opcional e gratuito)")
-st.write(
-    "Sem token, a brapi só responde PETR4, VALE3, MGLU3 e ITUB4 e o sistema usa o Yahoo Finance para o resto. "
-    "Com um token gratuito (crie em brapi.dev), a brapi vira a fonte principal de cotações da B3."
+dono_email = segredo("acesso", "email_dono")
+administrador = acesso.modo() != "contas" or (
+    bool(dono_email) and (acesso.email_atual() or "").lower() == dono_email.lower()
 )
-atual = banco.config_ler("brapi_token") or ""
-token = st.text_input("Token", value=atual, type="password")
-if st.button("Salvar token"):
-    banco.config_gravar("brapi_token", token.strip() or None)
-    banco.cache_limpar()
-    st.toast("Token salvo.", icon=":material/check_circle:")
-    st.rerun()
-if segredo("brapi", "token"):
-    st.caption("Status: token definido nos Secrets do app (tem prioridade sobre o campo acima).")
-else:
-    st.caption("Status: token configurado." if atual else "Status: sem token.")
 
-# ---- Atualização ----
-st.subheader("Dados salvos")
-st.write("Cotações ficam guardadas por 15 minutos, histórico por 6 horas e proventos por 12 horas.")
-if st.button("Forçar atualização de tudo", icon=":material/refresh:"):
-    banco.cache_limpar()
-    st.toast("Na próxima tela, tudo será buscado de novo nas fontes.")
+if administrador:
+    # ---- Token brapi ----
+    st.subheader("Token da brapi (opcional e gratuito)")
+    st.write(
+        "Sem token, a brapi só responde PETR4, VALE3, MGLU3 e ITUB4 e o sistema usa o Yahoo Finance para o resto. "
+        "Com um token gratuito (crie em brapi.dev), a brapi vira a fonte principal de cotações da B3."
+    )
+    atual = banco.config_ler("brapi_token") or ""
+    token = st.text_input("Token", value=atual, type="password")
+    if st.button("Salvar token"):
+        banco.config_gravar("brapi_token", token.strip() or None)
+        banco.cache_limpar()
+        st.toast("Token salvo.", icon=":material/check_circle:")
+        st.rerun()
+    if segredo("brapi", "token"):
+        st.caption("Status: token definido nos Secrets do app (tem prioridade sobre o campo acima).")
+    else:
+        st.caption("Status: token configurado." if atual else "Status: sem token.")
+
+    # ---- Atualização ----
+    st.subheader("Dados salvos")
+    st.write("Cotações ficam guardadas por 15 minutos, histórico por 6 horas e proventos por 12 horas.")
+    if st.button("Forçar atualização de tudo", icon=":material/refresh:"):
+        banco.cache_limpar()
+        st.toast("Na próxima tela, tudo será buscado de novo nas fontes.")
 
 # ---- Backup ----
 st.subheader("Backup")
 if banco.nuvem:
-    st.write("Seus dados ficam no seu banco na nuvem (Supabase). Mesmo assim, baixe uma cópia de vez em quando.")
+    st.write("Seus dados ficam guardados na nuvem. Mesmo assim, baixe uma cópia de vez em quando.")
 else:
     st.write("Seus dados ficam só neste computador. Baixe uma cópia de vez em quando.")
-ops = banco.listar_operacoes()
+dono = ui.usuario()
+ops = banco.listar_operacoes(dono)
 classes = {a.ticker: a.classe for a in banco.listar_ativos()}
 df_ops = pd.DataFrame(
     [
@@ -56,7 +63,7 @@ df_ops = pd.DataFrame(
     ],
     columns=["data", "ticker", "classe", "tipo", "quantidade", "preco", "taxas", "fator", "observacao"],
 )
-manuais = [p for p in banco.listar_proventos() if p.fonte == FONTE_MANUAL]
+manuais = [p for p in banco.listar_proventos(dono) if p.fonte == FONTE_MANUAL]
 df_prov = pd.DataFrame(
     [
         {"ticker": p.ticker, "tipo": p.tipo, "data_com": p.data_com.isoformat(),
@@ -108,7 +115,7 @@ with st.expander("Importar operações de um CSV", icon=":material/upload:"):
                     if tk not in classes:
                         banco.salvar_ativo(Ativo(tk, cl))
                 for op in novas:
-                    banco.adicionar_operacao(op)
+                    banco.adicionar_operacao(dono, op)
                 st.toast("Importação concluída.", icon=":material/check_circle:")
                 st.rerun()
 
@@ -132,8 +139,29 @@ with st.expander("Importar proventos manuais de um CSV", icon=":material/upload:
             st.error(f"Arquivo não importado: {e}")
         else:
             for p in lista:
-                banco.salvar_provento(p)
+                banco.salvar_provento(p, dono)
             st.toast(f"{len(lista)} provento(s) importado(s).", icon=":material/check_circle:")
+
+# ---- Minha conta ----
+if acesso.modo() == "contas":
+    st.subheader("Minha conta")
+    st.write(f"E-mail: {acesso.email_atual()}")
+    with st.expander("Excluir meus dados", icon=":material/delete_forever:"):
+        st.write(
+            "Apaga suas operações, proventos cadastrados, correções e preferências. "
+            "Baixe o backup acima antes, se quiser guardar uma cópia. Não dá para desfazer."
+        )
+        confirmacao = st.text_input("Digite EXCLUIR para confirmar")
+        if st.button("Excluir meus dados", type="primary", disabled=confirmacao.strip().upper() != "EXCLUIR"):
+            banco.excluir_dados_usuario(dono)
+            chave_servico = segredo("supabase", "chave_servico")
+            if chave_servico:
+                try:
+                    acesso.cliente_auth().excluir_conta(dono, chave_servico)
+                except Exception:
+                    st.warning("Seus dados foram apagados, mas não consegui apagar o login. Peça ao administrador.")
+            acesso.sair()
+            st.rerun()
 
 # ---- Regras de imposto ----
 st.subheader("Regras de imposto")
@@ -142,12 +170,13 @@ with st.expander("Ver regras em uso"):
     st.json(ui.regras())
 
 # ---- Log ----
-st.subheader("Registro das fontes de dados")
-linhas = ultimas_linhas(config.CAMINHO_LOG, 60)
-if linhas:
-    st.code("".join(linhas), language=None)
-else:
-    st.caption("Nenhuma falha registrada.")
+if administrador:
+    st.subheader("Registro das fontes de dados")
+    linhas = ultimas_linhas(config.CAMINHO_LOG, 60)
+    if linhas:
+        st.code("".join(linhas), language=None)
+    else:
+        st.caption("Nenhuma falha registrada.")
 
 st.divider()
 st.caption(

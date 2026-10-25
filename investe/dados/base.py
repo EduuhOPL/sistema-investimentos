@@ -15,7 +15,7 @@ from ..modelos import Cotacao, Provento
 COLUNAS_HISTORICO = ["data", "abertura", "maxima", "minima", "fechamento", "fechamento_ajustado", "volume"]
 
 # Símbolos especiais de índices
-INDICES_YAHOO = {"IBOV": "^BVSP", "IFIX": "IFIX.SA"}
+INDICES_YAHOO = {"IBOV": "^BVSP", "IFIX": "IFIX.SA", "USDBRL": "BRL=X"}
 
 
 class ErroFonte(Exception):
@@ -44,6 +44,10 @@ class Provedor:
     def eventos(self, ticker: str, bolsa: str = "B3") -> list[dict]:
         """Desdobramentos e grupamentos registrados pela fonte."""
         raise ErroFonte(f"{self.nome} não fornece eventos")
+
+    def lista_mercado(self, tipo: str, limite: int) -> pd.DataFrame:
+        """Ativos mais negociados do dia (colunas: ticker, nome, preco, variacao, volume, setor)."""
+        raise ErroFonte(f"{self.nome} não fornece a lista do mercado")
 
 
 def simbolo_yahoo(ticker: str, bolsa: str = "B3") -> str:

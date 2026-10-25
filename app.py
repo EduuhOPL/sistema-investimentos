@@ -2,21 +2,34 @@
 
 import streamlit as st
 
-from investe.acesso import botao_sair, exigir_login
+from investe.acesso import barra_lateral, exigir_login
 
 st.set_page_config(page_title="Meus Investimentos", page_icon=":material/savings:", layout="wide")
 
 exigir_login()
 
-paginas = [
-    st.Page("paginas/inicio.py", title="Visão geral", icon=":material/dashboard:", default=True),
-    st.Page("paginas/carteira.py", title="Carteira", icon=":material/account_balance_wallet:"),
-    st.Page("paginas/proventos.py", title="Proventos", icon=":material/payments:"),
-    st.Page("paginas/renda_passiva.py", title="Renda passiva", icon=":material/trending_up:"),
-    st.Page("paginas/ativo.py", title="Pesquisar ativo", icon=":material/search:"),
-    st.Page("paginas/configuracoes.py", title="Configurações", icon=":material/settings:"),
-]
+paginas = {
+    "": [
+        st.Page("paginas/mercado.py", title="Mercado hoje", icon=":material/monitoring:", default=True),
+    ],
+    "Simuladores": [
+        st.Page("paginas/sim_bola_de_neve.py", title="Bola de neve", icon=":material/ac_unit:"),
+        st.Page("paginas/sim_comprar.py", title="E se eu comprar?", icon=":material/add_shopping_cart:"),
+        st.Page("paginas/sim_meta.py", title="Meta de renda", icon=":material/flag:"),
+        st.Page("paginas/sim_comparar.py", title="Comparar ativos", icon=":material/compare:"),
+    ],
+    "Minha carteira": [
+        st.Page("paginas/inicio.py", title="Resumo", icon=":material/dashboard:"),
+        st.Page("paginas/carteira.py", title="Posições e operações", icon=":material/account_balance_wallet:"),
+        st.Page("paginas/proventos.py", title="Proventos", icon=":material/payments:"),
+        st.Page("paginas/renda_passiva.py", title="Renda passiva", icon=":material/trending_up:"),
+    ],
+    "Ferramentas": [
+        st.Page("paginas/ativo.py", title="Pesquisar ativo", icon=":material/search:"),
+        st.Page("paginas/configuracoes.py", title="Configurações", icon=":material/settings:"),
+    ],
+}
 
 navegacao = st.navigation(paginas)
-botao_sair()
+barra_lateral()
 navegacao.run()

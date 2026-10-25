@@ -63,7 +63,7 @@ st.subheader("Proventos")
 sinc = dados.sincronizar_proventos(ativo, dia - timedelta(days=5 * 366))
 if sinc.aviso:
     st.warning(sinc.aviso)
-lista = [p for p in banco.listar_proventos(ticker)]
+lista = banco.listar_proventos(ui.usuario(), ticker)
 bruto, liquido, n = por_cota_12m(lista, ticker, dia, regras)
 k1, k2 = st.columns(2)
 k1.metric("Proventos por cota (12m)", ui.num(bruto, 4), help=f"{n} pagamento(s) nos últimos 12 meses")
@@ -109,8 +109,9 @@ else:
 eventos = dados.eventos(ativo)
 if eventos.ok and eventos.valor:
     st.subheader("Desdobramentos e grupamentos")
-    lancados = {(o.data.isoformat(), o.tipo) for o in banco.listar_operacoes(ticker)}
-    tem_posicao = bool(banco.listar_operacoes(ticker))
+    minhas_ops = banco.listar_operacoes(ui.usuario(), ticker)
+    lancados = {(o.data.isoformat(), o.tipo) for o in minhas_ops}
+    tem_posicao = bool(minhas_ops)
     for e in sorted(eventos.valor, key=lambda e: e["data"], reverse=True):
         txt = f"{ui.data_br(pd.Timestamp(e['data']).date())}: {NOMES_OPERACAO[e['tipo']]}, fator {ui.num(e['fator'], 2)}"
         if tem_posicao and (e["data"], e["tipo"]) not in lancados:

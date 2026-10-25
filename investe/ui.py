@@ -136,10 +136,19 @@ def sincronizar_proventos(dados: Dados, ativos: list[tuple[Ativo, date]], forcar
     return [r.aviso for r in resultados if r.aviso]
 
 
+def usuario() -> str:
+    from .acesso import usuario_atual
+
+    return usuario_atual()
+
+
 def montar_visao(dados: Dados, regras_: dict, forcar: bool = False) -> VisaoCarteira:
+    """Carteira da pessoa conectada, com cotações e proventos atualizados."""
     banco = dados.banco
-    ativos = {a.ticker: a for a in banco.listar_ativos()}
-    operacoes = banco.listar_operacoes()
+    dono = usuario()
+    operacoes = banco.listar_operacoes(dono)
+    meus = {o.ticker for o in operacoes}
+    ativos = {a.ticker: a for a in banco.listar_ativos() if a.ticker in meus}
     try:
         posicoes = calcular_posicoes(operacoes)
         erro = None
@@ -158,7 +167,7 @@ def montar_visao(dados: Dados, regras_: dict, forcar: bool = False) -> VisaoCart
     ]
     avisos += sincronizar_proventos(dados, pares, forcar)
 
-    proventos = consolidar(banco.listar_proventos())
+    proventos = consolidar(banco.listar_proventos(dono))
     recebidos = calcular_recebidos(operacoes, proventos, regras_) if not erro else []
     return VisaoCarteira(ativos, operacoes, posicoes, cotacoes, proventos, recebidos, erro, avisos)
 
@@ -220,3 +229,75 @@ def mostrar_avisos(avisos: list[str]) -> None:
         with st.expander(f"Avisos das fontes de dados ({len(avisos)})", icon=":material/warning:"):
             for a in avisos:
                 st.write(f"- {a}")
+
+
+# ---------- Informações de um ativo (usadas pelos simuladores) ----------
+@dataclass
+class InfoAtivo:
+    ativo: Ativo
+    cotacao: Resultado[Cotacao]
+    bruto_12m: float
+    liquido_12m: float
+    pagamentos_12m: int
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def preco(self) -> float | None:
+        return self.cotacao.valor.preco if self.cotacao.ok else None
+
+    @property
+    def nome(self) -> str:
+        return (self.cotacao.valor.nome if self.cotacao.ok else None) or self.ativo.ticker
+
+    @property
+    def variacao(self) -> float | None:
+        return self.cotacao.valor.variacao_dia if self.cotacao.ok else None
+
+    @property
+    def dy_12m(self) -> float | None:
+        return self.bruto_12m / self.preco * 100 if self.preco else None
+
+
+def ativo_por_codigo(ticker: str) -> Ativo:
+    from .modelos import sugerir_classe
+
+    ticker = ticker.upper().strip()
+    return obter_banco().obter_ativo(ticker) or Ativo(ticker, sugerir_classe(ticker))
+
+
+def info_ativo(dados: Dados, regras_: dict, ticker: str) -> InfoAtivo:
+    from .projecoes import por_cota_12m
+
+    ativo = ativo_por_codigo(ticker)
+    cot = dados.cotacao(ativo)
+    avisos = [cot.aviso] if cot.aviso else []
+    sinc = dados.sincronizar_proventos(ativo, hoje() - timedelta(days=MARGEM_PROVENTOS_DIAS))
+    if sinc.aviso:
+        avisos.append(sinc.aviso)
+    lista = consolidar(dados.banco.listar_proventos(usuario(), ativo.ticker))
+    bruto, liquido, n = por_cota_12m(lista, ativo.ticker, hoje(), regras_)
+    return InfoAtivo(ativo, cot, bruto, liquido, n, avisos)
+
+
+def infos_ativos(dados: Dados, regras_: dict, tickers: list[str]) -> dict[str, InfoAtivo]:
+    if not tickers:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(6, len(tickers))) as ex:
+        resultado = list(ex.map(lambda t: info_ativo(dados, regras_, t), tickers))
+    return {t: r for t, r in zip(tickers, resultado)}
+
+
+def codigos(texto: str) -> list[str]:
+    """'petr4, taee11 mxrf11' → ['PETR4', 'TAEE11', 'MXRF11'] (sem repetir)."""
+    vistos = []
+    for parte in texto.replace(";", ",").replace(" ", ",").split(","):
+        t = parte.strip().upper()
+        if t and t not in vistos:
+            vistos.append(t)
+    return vistos
+
+
+def ir_para(pagina: str, ticker: str | None = None) -> None:
+    if ticker:
+        st.session_state["ativo_ticker"] = ticker
+    st.switch_page(pagina)

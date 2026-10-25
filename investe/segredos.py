@@ -13,7 +13,12 @@ import os
 _VARIAVEIS = {
     ("banco", "url"): "INVESTE_BANCO_URL",
     ("acesso", "senha"): "INVESTE_SENHA",
+    ("acesso", "email_dono"): "INVESTE_EMAIL_DONO",
     ("brapi", "token"): "BRAPI_TOKEN",
+    ("supabase", "url"): "SUPABASE_URL",
+    ("supabase", "chave"): "SUPABASE_CHAVE",
+    ("supabase", "chave_servico"): "SUPABASE_CHAVE_SERVICO",
+    ("supabase", "url_app"): "INVESTE_URL_APP",
 }
 
 

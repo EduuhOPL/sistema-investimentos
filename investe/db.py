@@ -18,6 +18,9 @@ from .modelos import FONTE_MANUAL, TIPOS_OPERACAO, TIPOS_PROVENTO, Ativo, Operac
 
 meta = sa.MetaData()
 
+# Dono dos dados no modo de uso individual (sem login por e-mail)
+USUARIO_LOCAL = "local"
+
 
 def _lista_sql(valores: list[str]) -> str:
     return ", ".join(f"'{v}'" for v in valores)
@@ -36,6 +39,7 @@ ativos = sa.Table(
 operacoes = sa.Table(
     "operacoes", meta,
     sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("usuario_id", sa.Text, nullable=False, server_default=USUARIO_LOCAL),
     sa.Column("data", sa.Text, nullable=False),
     sa.Column("ticker", sa.Text, sa.ForeignKey("ativos.ticker"), nullable=False),
     sa.Column("tipo", sa.Text, nullable=False),
@@ -46,12 +50,14 @@ operacoes = sa.Table(
     sa.Column("observacao", sa.Text),
     sa.Column("criado_em", sa.Text, nullable=False),
     sa.CheckConstraint(f"tipo IN ({_lista_sql(TIPOS_OPERACAO)})", name="ck_operacoes_tipo"),
-    sa.Index("idx_operacoes_ticker", "ticker", "data"),
+    sa.Index("idx_operacoes_usuario", "usuario_id", "ticker", "data"),
 )
 
 proventos = sa.Table(
     "proventos", meta,
     sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    # NULL = provento automático (dado de mercado, vale para todos); preenchido = cadastro manual dessa pessoa
+    sa.Column("usuario_id", sa.Text),
     sa.Column("ticker", sa.Text, nullable=False),
     sa.Column("tipo", sa.Text, nullable=False),
     sa.Column("data_com", sa.Text, nullable=False),
@@ -61,10 +67,28 @@ proventos = sa.Table(
     sa.Column("moeda", sa.Text, nullable=False, server_default="BRL"),
     sa.Column("fonte", sa.Text, nullable=False),
     sa.Column("atualizado_em", sa.Text, nullable=False),
-    # 1 = você excluiu; a fonte automática não o recria
+    # legado (versões de usuário único); hoje as exclusões ficam em proventos_ajustes
     sa.Column("ignorado", sa.Integer, nullable=False, server_default="0"),
     sa.CheckConstraint(f"tipo IN ({_lista_sql(TIPOS_PROVENTO)})", name="ck_proventos_tipo"),
     sa.Index("idx_proventos_ticker", "ticker", "data_com"),
+)
+
+# Correções que cada pessoa faz em proventos automáticos (tipo, data de pagamento, exclusão)
+proventos_ajustes = sa.Table(
+    "proventos_ajustes", meta,
+    sa.Column("usuario_id", sa.Text, primary_key=True),
+    sa.Column("provento_id", sa.Integer, sa.ForeignKey("proventos.id", ondelete="CASCADE"), primary_key=True),
+    sa.Column("tipo", sa.Text),
+    sa.Column("data_pagamento", sa.Text),
+    sa.Column("ignorado", sa.Integer, nullable=False, server_default="0"),
+)
+
+# Preferências de cada pessoa (ex.: lista de ativos que acompanha)
+preferencias = sa.Table(
+    "preferencias", meta,
+    sa.Column("usuario_id", sa.Text, primary_key=True),
+    sa.Column("chave", sa.Text, primary_key=True),
+    sa.Column("valor", sa.Text),
 )
 
 historico_precos = sa.Table(
@@ -150,10 +174,22 @@ class Banco:
 
     def _migrar(self) -> None:
         """Atualiza bancos criados por versões anteriores."""
-        colunas = {c["name"] for c in sa.inspect(self.engine).get_columns("proventos")}
-        if "ignorado" not in colunas:
-            with self.engine.begin() as con:
+        insp = sa.inspect(self.engine)
+        col_prov = {c["name"] for c in insp.get_columns("proventos")}
+        col_ops = {c["name"] for c in insp.get_columns("operacoes")}
+        with self.engine.begin() as con:
+            if "ignorado" not in col_prov:
                 con.execute(sa.text("ALTER TABLE proventos ADD COLUMN ignorado INTEGER NOT NULL DEFAULT 0"))
+            if "usuario_id" not in col_ops:
+                con.execute(sa.text(f"ALTER TABLE operacoes ADD COLUMN usuario_id TEXT NOT NULL DEFAULT '{USUARIO_LOCAL}'"))
+            if "usuario_id" not in col_prov:
+                con.execute(sa.text("ALTER TABLE proventos ADD COLUMN usuario_id TEXT"))
+                con.execute(
+                    sa.text(f"UPDATE proventos SET usuario_id = '{USUARIO_LOCAL}' WHERE fonte = :manual"),
+                    {"manual": FONTE_MANUAL},
+                )
+            con.execute(sa.text("CREATE INDEX IF NOT EXISTS idx_operacoes_usuario ON operacoes (usuario_id, ticker, data)"))
+            con.execute(sa.text("CREATE INDEX IF NOT EXISTS idx_proventos_usuario ON proventos (usuario_id)"))
 
     def _insert(self, tabela):
         return (postgresql.insert if self.nuvem else sqlite.insert)(tabela)
@@ -185,22 +221,22 @@ class Banco:
             linhas = con.execute(sa.select(ativos).order_by(ativos.c.ticker)).mappings().all()
         return [Ativo(**l) for l in linhas]
 
-    # ---------- Operações ----------
-    def adicionar_operacao(self, op: Operacao) -> int:
+    # ---------- Operações (cada pessoa vê só as suas) ----------
+    def adicionar_operacao(self, usuario: str, op: Operacao) -> int:
         stmt = (
             sa.insert(operacoes)
             .values(
-                data=op.data.isoformat(), ticker=op.ticker, tipo=op.tipo, quantidade=op.quantidade,
-                preco=op.preco, taxas=op.taxas, fator=op.fator, observacao=op.observacao,
-                criado_em=agora_utc().isoformat(),
+                usuario_id=usuario, data=op.data.isoformat(), ticker=op.ticker, tipo=op.tipo,
+                quantidade=op.quantidade, preco=op.preco, taxas=op.taxas, fator=op.fator,
+                observacao=op.observacao, criado_em=agora_utc().isoformat(),
             )
             .returning(operacoes.c.id)
         )
         with self.engine.begin() as con:
             return int(con.execute(stmt).scalar_one())
 
-    def listar_operacoes(self, ticker: str | None = None) -> list[Operacao]:
-        q = sa.select(operacoes).order_by(operacoes.c.data, operacoes.c.id)
+    def listar_operacoes(self, usuario: str, ticker: str | None = None) -> list[Operacao]:
+        q = sa.select(operacoes).where(operacoes.c.usuario_id == usuario).order_by(operacoes.c.data, operacoes.c.id)
         if ticker:
             q = q.where(operacoes.c.ticker == ticker)
         with self.engine.connect() as con:
@@ -214,85 +250,166 @@ class Banco:
             for l in linhas
         ]
 
-    def excluir_operacao(self, id_: int) -> None:
+    def excluir_operacao(self, usuario: str, id_: int) -> None:
         with self.engine.begin() as con:
-            con.execute(sa.delete(operacoes).where(operacoes.c.id == id_))
+            con.execute(sa.delete(operacoes).where(operacoes.c.id == id_, operacoes.c.usuario_id == usuario))
 
     # ---------- Proventos ----------
-    def salvar_provento(self, p: Provento) -> int:
+    def salvar_provento(self, p: Provento, usuario: str | None = None) -> int:
         """Grava um provento.
 
-        Para fontes automáticas, um evento já salvo (mesmo ativo, data-com e fonte)
-        é atualizado só no valor, preservando o tipo que você tenha corrigido.
+        Manual: pertence a quem cadastrou (usuario obrigatório).
+        Automático: dado de mercado, compartilhado; um evento já salvo (mesmo ativo,
+        data-com e fonte) é atualizado só no valor e nas datas.
         """
+        manual = p.fonte == FONTE_MANUAL
+        if manual and not usuario:
+            raise ValueError("provento manual precisa de usuário")
         agora = agora_utc().isoformat()
         data_ex = p.data_ex.isoformat() if p.data_ex else None
         data_pag = p.data_pagamento.isoformat() if p.data_pagamento else None
         with self.engine.begin() as con:
-            if p.fonte != FONTE_MANUAL:
+            if not manual:
                 existente = con.execute(
                     sa.select(proventos.c.id).where(
                         proventos.c.ticker == p.ticker,
                         proventos.c.data_com == p.data_com.isoformat(),
                         proventos.c.fonte == p.fonte,
+                        proventos.c.usuario_id.is_(None),
                     )
                 ).scalar()
                 if existente is not None:
-                    con.execute(
-                        sa.update(proventos)
-                        .where(proventos.c.id == existente)
-                        .values(
-                            valor_por_cota=p.valor_por_cota,
-                            data_ex=sa.func.coalesce(data_ex, proventos.c.data_ex),
-                            data_pagamento=sa.func.coalesce(data_pag, proventos.c.data_pagamento),
-                            atualizado_em=agora,
-                        )
-                    )
+                    valores = {"valor_por_cota": p.valor_por_cota, "atualizado_em": agora}
+                    if data_ex:
+                        valores["data_ex"] = data_ex
+                    if data_pag:
+                        valores["data_pagamento"] = data_pag
+                    con.execute(sa.update(proventos).where(proventos.c.id == existente).values(**valores))
                     return int(existente)
             novo = con.execute(
                 sa.insert(proventos)
                 .values(
-                    ticker=p.ticker, tipo=p.tipo, data_com=p.data_com.isoformat(), data_ex=data_ex,
-                    data_pagamento=data_pag, valor_por_cota=p.valor_por_cota, moeda=p.moeda,
-                    fonte=p.fonte, atualizado_em=agora, ignorado=0,
+                    usuario_id=usuario if manual else None, ticker=p.ticker, tipo=p.tipo,
+                    data_com=p.data_com.isoformat(), data_ex=data_ex, data_pagamento=data_pag,
+                    valor_por_cota=p.valor_por_cota, moeda=p.moeda, fonte=p.fonte,
+                    atualizado_em=agora, ignorado=0,
                 )
                 .returning(proventos.c.id)
             ).scalar_one()
             return int(novo)
 
-    def listar_proventos(self, ticker: str | None = None) -> list[Provento]:
-        q = sa.select(proventos).where(proventos.c.ignorado == 0).order_by(proventos.c.data_com, proventos.c.id)
+    def listar_proventos(self, usuario: str | None = None, ticker: str | None = None) -> list[Provento]:
+        """Proventos automáticos + os manuais da pessoa, já com as correções dela.
+        Sem usuário: só os automáticos (dados de mercado)."""
+        aj = proventos_ajustes
+        q = (
+            sa.select(
+                proventos,
+                sa.func.coalesce(aj.c.tipo, proventos.c.tipo).label("tipo_final"),
+                sa.func.coalesce(aj.c.data_pagamento, proventos.c.data_pagamento).label("pagamento_final"),
+            )
+            .select_from(
+                proventos.outerjoin(aj, sa.and_(aj.c.provento_id == proventos.c.id, aj.c.usuario_id == usuario))
+            )
+            .where(proventos.c.ignorado == 0, sa.or_(aj.c.ignorado.is_(None), aj.c.ignorado == 0))
+            .order_by(proventos.c.data_com, proventos.c.id)
+        )
+        if usuario:
+            q = q.where(sa.or_(proventos.c.usuario_id.is_(None), proventos.c.usuario_id == usuario))
+        else:
+            q = q.where(proventos.c.usuario_id.is_(None))
         if ticker:
             q = q.where(proventos.c.ticker == ticker)
         with self.engine.connect() as con:
             linhas = con.execute(q).mappings().all()
         return [
             Provento(
-                ticker=l["ticker"], tipo=l["tipo"], data_com=date.fromisoformat(l["data_com"]),
+                ticker=l["ticker"], tipo=l["tipo_final"], data_com=date.fromisoformat(l["data_com"]),
                 valor_por_cota=l["valor_por_cota"], fonte=l["fonte"],
-                data_ex=_data(l["data_ex"]), data_pagamento=_data(l["data_pagamento"]),
+                data_ex=_data(l["data_ex"]), data_pagamento=_data(l["pagamento_final"]),
                 moeda=l["moeda"], id=l["id"],
             )
             for l in linhas
         ]
 
-    def atualizar_provento(self, id_: int, tipo: str, data_pagamento: date | None) -> None:
-        with self.engine.begin() as con:
-            con.execute(
-                sa.update(proventos)
-                .where(proventos.c.id == id_)
-                .values(
-                    tipo=tipo,
-                    data_pagamento=data_pagamento.isoformat() if data_pagamento else None,
-                    atualizado_em=agora_utc().isoformat(),
-                )
-            )
+    def _dono_provento(self, con, id_: int) -> tuple[bool, str | None]:
+        linha = con.execute(sa.select(proventos.c.usuario_id).where(proventos.c.id == id_)).first()
+        return (linha is not None, linha[0] if linha else None)
 
-    def excluir_provento(self, id_: int) -> None:
-        """Manual: apaga. Automático: marca como ignorado, para a fonte não recriá-lo."""
+    def _ajustar(self, con, usuario: str, id_: int, **valores) -> None:
+        ins = self._insert(proventos_ajustes).values(usuario_id=usuario, provento_id=id_, **valores)
+        con.execute(ins.on_conflict_do_update(index_elements=["usuario_id", "provento_id"], set_=valores))
+
+    def atualizar_provento(self, usuario: str, id_: int, tipo: str, data_pagamento: date | None) -> None:
+        """Manual da pessoa: altera o registro. Automático: guarda a correção só para ela."""
+        pag = data_pagamento.isoformat() if data_pagamento else None
         with self.engine.begin() as con:
-            con.execute(sa.delete(proventos).where(proventos.c.id == id_, proventos.c.fonte == FONTE_MANUAL))
-            con.execute(sa.update(proventos).where(proventos.c.id == id_).values(ignorado=1))
+            existe, dono = self._dono_provento(con, id_)
+            if not existe:
+                return
+            if dono == usuario:
+                con.execute(
+                    sa.update(proventos).where(proventos.c.id == id_)
+                    .values(tipo=tipo, data_pagamento=pag, atualizado_em=agora_utc().isoformat())
+                )
+            elif dono is None:
+                self._ajustar(con, usuario, id_, tipo=tipo, data_pagamento=pag)
+            else:
+                raise PermissionError("provento de outra pessoa")
+
+    def excluir_provento(self, usuario: str, id_: int) -> None:
+        """Manual da pessoa: apaga. Automático: some só para ela (a fonte não o recria)."""
+        with self.engine.begin() as con:
+            existe, dono = self._dono_provento(con, id_)
+            if not existe:
+                return
+            if dono == usuario:
+                con.execute(sa.delete(proventos).where(proventos.c.id == id_))
+            elif dono is None:
+                self._ajustar(con, usuario, id_, ignorado=1)
+            else:
+                raise PermissionError("provento de outra pessoa")
+
+    # ---------- Preferências de cada pessoa ----------
+    def pref_ler(self, usuario: str, chave: str, padrao=None):
+        with self.engine.connect() as con:
+            linha = con.execute(
+                sa.select(preferencias.c.valor).where(preferencias.c.usuario_id == usuario, preferencias.c.chave == chave)
+            ).first()
+        return json.loads(linha[0]) if linha else padrao
+
+    def pref_gravar(self, usuario: str, chave: str, valor) -> None:
+        ins = self._insert(preferencias).values(usuario_id=usuario, chave=chave, valor=json.dumps(valor))
+        with self.engine.begin() as con:
+            con.execute(ins.on_conflict_do_update(index_elements=["usuario_id", "chave"], set_={"valor": ins.excluded.valor}))
+
+    # ---------- Conta ----------
+    def contar_operacoes(self, usuario: str) -> int:
+        with self.engine.connect() as con:
+            return int(con.execute(
+                sa.select(sa.func.count()).select_from(operacoes).where(operacoes.c.usuario_id == usuario)
+            ).scalar_one())
+
+    def transferir_dados(self, de: str, para: str) -> int:
+        """Passa os dados de um dono para outro (ex.: do modo individual para a sua conta).
+        Só acontece se o destino ainda não tiver operações. Devolve quantas operações vieram."""
+        if de == para or self.contar_operacoes(para) > 0:
+            return 0
+        n = self.contar_operacoes(de)
+        if n == 0:
+            return 0
+        with self.engine.begin() as con:
+            con.execute(sa.delete(proventos_ajustes).where(proventos_ajustes.c.usuario_id == para))
+            con.execute(sa.delete(preferencias).where(preferencias.c.usuario_id == para))
+            for tabela in (operacoes, proventos, proventos_ajustes, preferencias):
+                con.execute(sa.update(tabela).where(tabela.c.usuario_id == de).values(usuario_id=para))
+        return n
+
+    def excluir_dados_usuario(self, usuario: str) -> None:
+        with self.engine.begin() as con:
+            for tabela in (proventos_ajustes, preferencias, operacoes):
+                con.execute(sa.delete(tabela).where(tabela.c.usuario_id == usuario))
+            con.execute(sa.delete(proventos).where(proventos.c.usuario_id == usuario))
 
     # ---------- Histórico de preços ----------
     def salvar_historico(self, ticker: str, df: pd.DataFrame, fonte: str) -> None:

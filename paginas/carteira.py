@@ -93,7 +93,7 @@ with aba_lancar:
     if st.button("Salvar operação", type="primary", icon=":material/save:"):
         nova = Operacao(data_op, ticker, tipo, quantidade, preco, taxas, fator, obs or None)
         try:
-            checar_nova_operacao(banco.listar_operacoes(ticker) if ticker else [], nova)
+            checar_nova_operacao(banco.listar_operacoes(ui.usuario(), ticker) if ticker else [], nova)
         except ErroOperacao as e:
             st.error(str(e))
         else:
@@ -105,7 +105,7 @@ with aba_lancar:
                 else:
                     st.warning(f"Não encontrei cotação para {ticker}. Confira o código; a operação foi salva mesmo assim.")
             banco.salvar_ativo(ativo)
-            banco.adicionar_operacao(nova)
+            banco.adicionar_operacao(ui.usuario(), nova)
             st.toast(f"{NOMES_OPERACAO[tipo]} de {ticker} salva.", icon=":material/check_circle:")
             for k in ("op_ticker", "op_qtd", "op_preco", "op_taxas", "op_fator", "op_obs", "op_qtd_bon", "op_custo_bon"):
                 st.session_state.pop(k, None)
@@ -148,7 +148,7 @@ with aba_hist:
                 except ErroOperacao as e:
                     st.error(f"Não dá para excluir: sem ela, {e}")
                 else:
-                    banco.excluir_operacao(alvo)
+                    banco.excluir_operacao(ui.usuario(), alvo)
                     st.toast("Operação excluída.", icon=":material/delete:")
                     st.rerun()
 

@@ -1,6 +1,6 @@
-# Meus Investimentos — Fase 1
+# Meus Investimentos
 
-Sistema pessoal para acompanhar ações, FIIs, ETFs e BDRs da B3: carteira com preço médio, proventos, renda passiva projetada e indicadores. **Custo zero**: só fontes de dados gratuitas, e tudo roda no seu computador.
+Sistema para ver o mercado de hoje, simular decisões (bola de neve, "e se eu comprar?", meta de renda, comparar ativos) e acompanhar a carteira de ações, FIIs, ETFs e BDRs da B3. Cada pessoa entra com e-mail e senha e vê só os próprios dados. **Custo zero**: só fontes de dados gratuitas, e tudo roda no seu computador.
 
 > Estimativas com base em dados passados. Não é recomendação de investimento.
 
@@ -8,6 +8,11 @@ Sistema pessoal para acompanhar ações, FIIs, ETFs e BDRs da B3: carteira com p
 
 | Tela | O que tem |
 | --- | --- |
+| Mercado hoje | Ibovespa, IFIX, dólar, Selic, CDI, IPCA, maiores altas e baixas, ativos que você acompanha |
+| Bola de neve | Número mágico, reinvestimento mês a mês, aportes, inflação, cenários, CSV |
+| E se eu comprar? | Efeito na renda, no preço médio e no peso da carteira, comparação com o CDI, pontos de atenção |
+| Meta de renda | Quanto tempo leva ou quanto aportar para chegar a R$ X por mês |
+| Comparar ativos | Até 4 ativos lado a lado, renda com o mesmo valor, gráfico de retorno |
 | Visão geral | Patrimônio, valorização, proventos dos últimos 12 meses, renda mensal projetada, alocação por classe, proventos a receber |
 | Carteira | Posições com preço médio (com taxas), lançamento de compras, vendas, desdobramentos, grupamentos e bonificações, histórico, comparação com CDI, IPCA e Ibovespa |
 | Proventos | Recebidos por mês, a receber, aviso do limite de R$ 50 mil/mês por empresa, cadastro manual e correção de tipo (dividendo/JCP) |
@@ -39,12 +44,19 @@ As tabelas são criadas sozinhas na primeira vez que o sistema abrir.
 [banco]
 url = "a URI do Supabase, com a senha no lugar de [YOUR-PASSWORD]"
 
+[supabase]
+url = "Project URL (Project Settings → API)"
+chave = "chave anon ou publishable (Project Settings → API)"
+url_app = "link do seu app no Streamlit"
+
 [acesso]
-senha = "a senha que você vai digitar para entrar"
+email_dono = "seu e-mail"
 
 [brapi]
 token = ""
 ```
+
+No Supabase, em **Authentication → URL Configuration**, coloque o link do app em **Site URL** (é para lá que vão os links de confirmação e de nova senha).
 
 5. Toque em **Deploy** e espere alguns minutos.
 
@@ -54,7 +66,8 @@ Abra o link no navegador do celular → menu → **Adicionar à tela de início*
 
 ### Bom saber
 
-- **Senha:** o link fica na internet; a tela de senha é o que protege seus dados. Não compartilhe o link com a senha.
+- **Contas:** cada pessoa cria a própria conta em Criar conta e confirma pelo e-mail. Para criar uma conta sem e-mail de confirmação (ex.: teste), use Supabase → Authentication → Users → Add user, marcando Auto Confirm User.
+- **Recomendações:** o sistema mostra dados e consequências de cada decisão, mas não diz "compre" ou "venda": recomendar ativos a terceiros exige analista credenciado na CVM.
 - **App dormindo:** sem acessos por um tempo, o Streamlit põe o app para dormir. Ao abrir, toque no botão para acordar (leva cerca de 1 minuto).
 - **Banco pausado:** no plano gratuito, o Supabase pausa o projeto depois de 7 dias sem uso. Para reativar, entre em supabase.com e toque em **Restore**. Nada se perde.
 - **Yahoo na nuvem:** o Yahoo às vezes bloqueia servidores de nuvem. Se cotações e proventos falharem por muito tempo, veja o registro em Configurações.
@@ -128,7 +141,7 @@ python -m pytest
 TEST_PG_URL=postgresql://usuario@localhost:5432/banco python -m pytest
 ```
 
-São 52 testes (6 só rodam com Postgres): preço médio, vendas, desdobramentos, proventos por data-com, JCP, limite de dividendos, projeções, comparação com índices, troca de fonte quando uma cai, cada tela aberta no modo demonstração, a tela de senha e o banco em SQLite e em Postgres.
+São 82 testes (8 só rodam com Postgres): preço médio, vendas, desdobramentos, proventos por data-com, JCP, limite de dividendos, projeções, comparação com índices, troca de fonte quando uma cai, cada tela aberta no modo demonstração, a tela de senha e o banco em SQLite e em Postgres.
 
 ## Estrutura
 
@@ -142,7 +155,9 @@ investe/
   projecoes.py          renda projetada e meta
   comparacao.py         CDI, IPCA e Ibovespa
   db.py                 banco (SQLite local ou Postgres na nuvem)
-  acesso.py             tela de senha
+  acesso.py             login (e-mail, senha única ou aberto)
+  autenticacao.py       Supabase Auth
+  simuladores.py        bola de neve, compra, meta, comparação
   segredos.py           leitura dos Secrets
   dados/                fontes (brapi, Yahoo, Banco Central) e agregador com cache
 config/impostos.toml    alíquotas e limites

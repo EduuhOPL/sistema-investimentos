@@ -10,7 +10,7 @@ from investe.dados.brapi import Brapi, interpretar_cotacao
 from investe.dados.base import SemCobertura
 from investe.dados.exemplo import Exemplo
 from investe.dados.yahoo import converter_dividendos_yahoo, converter_info_yahoo, normalizar_historico_yahoo
-from investe.modelos import ACAO, DIVIDENDO, FII, FONTE_MANUAL, JCP, RENDIMENTO, Ativo, Cotacao, Provento
+from investe.modelos import ACAO, COMPRA, DIVIDENDO, FII, FONTE_MANUAL, JCP, RENDIMENTO, Ativo, Cotacao, Operacao, Provento
 
 
 class Relogio:
@@ -75,7 +75,7 @@ def test_historico_proventos_e_macro_com_fonte_exemplo(banco):
 
     r = dados.sincronizar_proventos(ativo, date(2025, 1, 1))
     assert r.ok and r.valor > 10
-    salvos = banco.listar_proventos("HGLG11")
+    salvos = banco.listar_proventos(None, "HGLG11")
     assert len(salvos) == r.valor and all(p.tipo == RENDIMENTO for p in salvos)
 
     cdi = dados.serie_macro("CDI", date(2026, 1, 1))
@@ -84,17 +84,23 @@ def test_historico_proventos_e_macro_com_fonte_exemplo(banco):
     assert len(cdi2.valor) == len(cdi.valor)
 
 
-def test_resincronizar_preserva_tipo_corrigido(banco):
+def test_correcao_de_provento_vale_so_para_quem_corrigiu(banco):
     p = Provento("ITUB4", DIVIDENDO, date(2026, 2, 2), 0.5, "Yahoo Finance", data_ex=date(2026, 2, 3))
     id_ = banco.salvar_provento(p)
-    banco.atualizar_provento(id_, JCP, None)
+    banco.atualizar_provento("ana", id_, JCP, date(2026, 3, 1))
     p.valor_por_cota = 0.55
-    banco.salvar_provento(p)
-    salvos = banco.listar_proventos("ITUB4")
-    assert len(salvos) == 1 and salvos[0].tipo == JCP and salvos[0].valor_por_cota == 0.55
-    # manual nunca sobrescreve
-    banco.salvar_provento(Provento("ITUB4", JCP, date(2026, 2, 2), 0.5, FONTE_MANUAL))
-    assert len(banco.listar_proventos("ITUB4")) == 2
+    assert banco.salvar_provento(p) == id_  # nova sincronização só atualiza o valor
+    ana, bia = banco.listar_proventos("ana", "ITUB4"), banco.listar_proventos("bia", "ITUB4")
+    assert len(ana) == len(bia) == 1
+    assert ana[0].tipo == JCP and ana[0].data_pagamento == date(2026, 3, 1) and ana[0].valor_por_cota == 0.55
+    assert bia[0].tipo == DIVIDENDO and bia[0].data_pagamento is None
+    # manual pertence a quem cadastrou
+    banco.salvar_provento(Provento("ITUB4", JCP, date(2026, 2, 2), 0.5, FONTE_MANUAL), "ana")
+    assert len(banco.listar_proventos("ana", "ITUB4")) == 2
+    assert len(banco.listar_proventos("bia", "ITUB4")) == 1
+    assert len(banco.listar_proventos(None, "ITUB4")) == 1  # só dados de mercado
+    with pytest.raises(ValueError):
+        banco.salvar_provento(Provento("ITUB4", JCP, date(2026, 2, 2), 0.5, FONTE_MANUAL))
 
 
 def test_brapi_interpreta_v2_e_v1():
@@ -142,9 +148,67 @@ def test_utilitarios():
 def test_provento_automatico_excluido_nao_volta(banco):
     p = Provento("TAEE11", DIVIDENDO, date(2026, 5, 4), 0.8, "Yahoo Finance", data_ex=date(2026, 5, 5))
     id_ = banco.salvar_provento(p)
-    banco.excluir_provento(id_)
+    banco.excluir_provento("ana", id_)
     banco.salvar_provento(p)  # nova sincronização da fonte
-    assert banco.listar_proventos("TAEE11") == []
-    m = banco.salvar_provento(Provento("TAEE11", DIVIDENDO, date(2026, 5, 4), 0.8, FONTE_MANUAL))
-    banco.excluir_provento(m)
-    assert banco.listar_proventos("TAEE11") == []
+    assert banco.listar_proventos("ana", "TAEE11") == []
+    assert len(banco.listar_proventos("bia", "TAEE11")) == 1
+    m = banco.salvar_provento(Provento("TAEE11", DIVIDENDO, date(2026, 5, 4), 0.8, FONTE_MANUAL), "ana")
+    with pytest.raises(PermissionError):
+        banco.excluir_provento("bia", m)
+    banco.excluir_provento("ana", m)
+    assert banco.listar_proventos("ana", "TAEE11") == []
+
+
+def test_operacoes_e_preferencias_separadas_por_pessoa(banco):
+    banco.salvar_ativo(Ativo("PETR4", ACAO))
+    banco.adicionar_operacao("ana", Operacao(date(2026, 1, 5), "PETR4", COMPRA, 10, 30.0))
+    id_bia = banco.adicionar_operacao("bia", Operacao(date(2026, 1, 6), "PETR4", COMPRA, 5, 31.0))
+    assert [o.quantidade for o in banco.listar_operacoes("ana")] == [10]
+    banco.excluir_operacao("ana", id_bia)  # não apaga operação de outra pessoa
+    assert len(banco.listar_operacoes("bia")) == 1
+    banco.pref_gravar("ana", "acompanho", ["PETR4"])
+    assert banco.pref_ler("ana", "acompanho") == ["PETR4"]
+    assert banco.pref_ler("bia", "acompanho", ["X"]) == ["X"]
+    banco.pref_gravar("ana", "acompanho", ["VALE3"])
+    assert banco.pref_ler("ana", "acompanho") == ["VALE3"]
+
+
+def test_transferir_e_excluir_dados(banco):
+    banco.salvar_ativo(Ativo("PETR4", ACAO))
+    banco.adicionar_operacao("local", Operacao(date(2026, 1, 5), "PETR4", COMPRA, 10, 30.0))
+    banco.salvar_provento(Provento("PETR4", JCP, date(2026, 2, 2), 0.5, FONTE_MANUAL), "local")
+    banco.pref_gravar("local", "acompanho", ["PETR4"])
+    banco.pref_gravar("ana", "acompanho", ["VALE3"])
+    assert banco.transferir_dados("local", "ana") == 1
+    assert banco.contar_operacoes("local") == 0 and banco.contar_operacoes("ana") == 1
+    assert banco.pref_ler("ana", "acompanho") == ["PETR4"]
+    assert banco.transferir_dados("local", "ana") == 0
+    banco.excluir_dados_usuario("ana")
+    assert banco.contar_operacoes("ana") == 0
+    assert banco.listar_proventos("ana") == [] and banco.pref_ler("ana", "acompanho") is None
+
+
+def test_migra_banco_da_versao_anterior(tmp_path):
+    import sqlite3
+
+    caminho = tmp_path / "antigo.db"
+    con = sqlite3.connect(caminho)
+    con.executescript("""
+        CREATE TABLE ativos (ticker TEXT PRIMARY KEY, nome TEXT, classe TEXT NOT NULL, bolsa TEXT NOT NULL DEFAULT 'B3',
+                             moeda TEXT NOT NULL DEFAULT 'BRL', fuso TEXT NOT NULL DEFAULT 'America/Sao_Paulo');
+        CREATE TABLE operacoes (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL, ticker TEXT NOT NULL,
+                                tipo TEXT NOT NULL, quantidade REAL NOT NULL DEFAULT 0, preco REAL NOT NULL DEFAULT 0,
+                                taxas REAL NOT NULL DEFAULT 0, fator REAL, observacao TEXT, criado_em TEXT NOT NULL);
+        CREATE TABLE proventos (id INTEGER PRIMARY KEY AUTOINCREMENT, ticker TEXT NOT NULL, tipo TEXT NOT NULL,
+                                data_com TEXT NOT NULL, data_ex TEXT, data_pagamento TEXT, valor_por_cota REAL NOT NULL,
+                                moeda TEXT NOT NULL DEFAULT 'BRL', fonte TEXT NOT NULL, atualizado_em TEXT NOT NULL);
+        INSERT INTO ativos (ticker, classe) VALUES ('PETR4', 'ACAO');
+        INSERT INTO operacoes (data, ticker, tipo, quantidade, preco, criado_em) VALUES ('2026-01-05', 'PETR4', 'COMPRA', 10, 30, 'x');
+        INSERT INTO proventos (ticker, tipo, data_com, valor_por_cota, fonte, atualizado_em) VALUES ('PETR4', 'JCP', '2026-02-02', 0.5, 'Manual', 'x');
+    """)
+    con.close()
+    from investe.db import Banco
+
+    b = Banco(caminho)
+    assert len(b.listar_operacoes("local")) == 1
+    assert [p.fonte for p in b.listar_proventos("local")] == [FONTE_MANUAL]

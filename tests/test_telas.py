@@ -8,11 +8,14 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from investe import config
-from investe.db import Banco
+from investe.db import USUARIO_LOCAL, Banco
 from investe.modelos import ACAO, COMPRA, ETF, FII, VENDA, Ativo, Operacao
 
 RAIZ = Path(__file__).resolve().parent.parent
-PAGINAS = ["inicio", "carteira", "proventos", "renda_passiva", "ativo", "configuracoes"]
+PAGINAS = [
+    "mercado", "sim_bola_de_neve", "sim_comprar", "sim_meta", "sim_comparar",
+    "inicio", "carteira", "proventos", "renda_passiva", "ativo", "configuracoes",
+]
 
 
 @pytest.fixture
@@ -35,13 +38,13 @@ def popular(banco):
         Operacao(date(2025, 8, 4), "ITUB4", VENDA, 50, 36.0, 2.0),
         Operacao(date(2025, 2, 3), "BOVA11", COMPRA, 10, 120.0),
     ]:
-        banco.adicionar_operacao(op)
+        banco.adicionar_operacao(USUARIO_LOCAL, op)
 
 
 def abrir(pagina):
     at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=120)
     at.run()
-    if pagina != "inicio":
+    if pagina != "mercado":
         at.switch_page(f"paginas/{pagina}.py").run()
     return at
 
@@ -70,7 +73,7 @@ def test_lancar_operacao_pela_tela(banco_app):
     at.number_input(key="op_preco").set_value(35.5).run()
     next(b for b in at.button if b.label == "Salvar operação").click().run()
     assert not at.exception, at.exception
-    ops = banco_app.listar_operacoes("TAEE11")
+    ops = banco_app.listar_operacoes(USUARIO_LOCAL, "TAEE11")
     assert len(ops) == 1 and ops[0].quantidade == 100 and ops[0].preco == 35.5
     assert banco_app.obter_ativo("TAEE11").classe == FII  # palpite pelo final 11
 
@@ -84,7 +87,7 @@ def test_venda_impossivel_mostra_erro(banco_app):
     at.number_input(key="op_preco").set_value(40).run()
     next(b for b in at.button if b.label == "Salvar operação").click().run()
     assert any("maior que a posição" in e.value for e in at.error)
-    assert len(banco_app.listar_operacoes("PETR4")) == 1
+    assert len(banco_app.listar_operacoes(USUARIO_LOCAL, "PETR4")) == 1
 
 
 def test_comparacao_e_pesquisa(banco_app):
@@ -111,7 +114,7 @@ def test_senha_bloqueia_ate_acertar(banco_app, monkeypatch):
     at.text_input[0].input("segredo123")
     at.button[0].click().run()
     assert not at.exception, at.exception
-    assert at.title[0].value == "Visão geral"
+    assert at.title[0].value == "Mercado hoje"
 
 
 @pytest.mark.skipif(not __import__("os").environ.get("TEST_PG_URL"), reason="defina TEST_PG_URL")
@@ -130,8 +133,81 @@ def test_tela_com_banco_postgres(tmp_path, monkeypatch):
         at.number_input(key="op_preco").set_value(35.0).run()
         next(b for b in at.button if b.label == "Salvar operação").click().run()
         assert not at.exception, at.exception
-        assert len(banco.listar_operacoes("TAEE11")) == 1
+        assert len(banco.listar_operacoes(USUARIO_LOCAL, "TAEE11")) == 1
         at = abrir("configuracoes")
         assert not at.exception, at.exception
     finally:
         st.cache_resource.clear()
+
+
+
+def test_bola_de_neve_tela_reproduz_planilha(banco_app):
+    at = abrir("sim_bola_de_neve")
+    assert not at.exception, at.exception
+    metricas = {m.label: m.value for m in at.metric}
+    assert metricas["Número mágico"] == "80 cotas"
+    assert metricas["Patrimônio no mês 360"] == "R$ 51.207,66"
+    assert metricas["Multiplicador"] == "89,8x"
+    at.text_input[0].input("MXRF11").run()
+    next(b for b in at.button if b.label == "Usar dados de hoje").click().run()
+    assert not at.exception, at.exception
+    assert at.number_input(key="bn_preco").value != 7.13
+
+
+def test_simular_e_registrar_compra(banco_app):
+    popular(banco_app)
+    at = abrir("sim_comprar")
+    at.text_input[0].input("TAEE11").run()
+    assert not at.exception, at.exception
+    rotulos = [m.label for m in at.metric]
+    assert "Renda extra por mês" in rotulos and "Peso de TAEE11 na carteira" in rotulos
+    next(b for b in at.button if b.label == "Registrar compra").click().run()
+    assert len(banco_app.listar_operacoes(USUARIO_LOCAL, "TAEE11")) == 1
+
+
+def test_meta_e_comparar(banco_app):
+    popular(banco_app)
+    at = abrir("sim_meta")
+    assert not at.exception, at.exception
+    assert any(m.label == "Tempo até a meta" for m in at.metric)
+    at = abrir("sim_comparar")
+    assert not at.exception, at.exception
+    assert len(at.dataframe) >= 1
+
+
+class AuthFalso:
+    def entrar(self, email, senha):
+        from investe.autenticacao import ErroAuth, Sessao
+
+        if senha != "certa1234":
+            raise ErroAuth("E-mail ou senha incorretos.")
+        return Sessao("u-ana", email)
+
+    def sair(self, token):
+        pass
+
+
+def test_contas_por_email_separam_os_dados(banco_app, monkeypatch):
+    from investe import acesso
+
+    monkeypatch.setenv("SUPABASE_URL", "https://x.supabase.co")
+    monkeypatch.setenv("SUPABASE_CHAVE", "k")
+    monkeypatch.setenv("INVESTE_EMAIL_DONO", "ana@x.com")
+    monkeypatch.setattr(acesso, "cliente_auth", lambda: AuthFalso())
+    popular(banco_app)  # dados lançados antes do login por e-mail ("local")
+
+    at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=120)
+    at.run()
+    assert at.title[0].value == "Meus Investimentos"
+    at.text_input(key="login_email").input("ana@x.com")
+    at.text_input(key="login_senha").input("errada")
+    next(b for b in at.button if b.label == "Entrar").click().run()
+    assert any("incorretos" in e.value for e in at.error)
+    at.text_input(key="login_senha").input("certa1234")
+    next(b for b in at.button if b.label == "Entrar").click().run()
+    assert not at.exception, at.exception
+    assert at.title[0].value == "Mercado hoje"
+    assert banco_app.contar_operacoes("u-ana") == 5 and banco_app.contar_operacoes(USUARIO_LOCAL) == 0
+    at.switch_page("paginas/configuracoes.py").run()
+    assert not at.exception, at.exception
+    assert any(s.value == "Minha conta" for s in at.subheader)

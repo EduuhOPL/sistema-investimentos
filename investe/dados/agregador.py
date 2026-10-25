@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable
 from zoneinfo import ZoneInfo
 
@@ -55,6 +55,7 @@ class Dados:
         relogio: Callable[[], datetime] = agora_utc,
         ttl: dict | None = None,
         demonstracao: bool = False,
+        fontes_lista: list[Provedor] | None = None,
     ):
         self.banco = banco
         self.fontes_cotacao = fontes_cotacao
@@ -65,6 +66,7 @@ class Dados:
         self.relogio = relogio
         self.ttl = ttl or TTL
         self.demonstracao = demonstracao
+        self.fontes_lista = fontes_lista or []
         self.log = obter_log()
 
     # ---------- Fábricas ----------
@@ -83,6 +85,7 @@ class Dados:
             fontes_proventos=[yahoo],
             fontes_fundamentos=[yahoo],
             fonte_macro=BancoCentral(),
+            fontes_lista=[brapi],
         )
 
     @classmethod
@@ -90,7 +93,7 @@ class Dados:
         from .exemplo import Exemplo
 
         ex = Exemplo(hoje)
-        return cls(banco, [ex], [ex], [ex], [ex], ex, demonstracao=True)
+        return cls(banco, [ex], [ex], [ex], [ex], ex, demonstracao=True, fontes_lista=[ex])
 
     # ---------- Mecânica comum ----------
     def _tentar(self, fontes: list[Provedor], metodo: str, *args):
@@ -223,4 +226,22 @@ class Dados:
             f"macro:{nome}:{inicio.isoformat()}", "macro", buscar,
             lambda s: {k.isoformat(): v for k, v in s.items()},
             lambda d: pd.Series({date.fromisoformat(k): v for k, v in d.items()}, dtype=float),
+        )
+
+    def indicador(self, nome: str, dias: int = 120) -> Resultado[tuple[date, float]]:
+        """Último valor de uma série do Banco Central (ex.: SELIC_META, IPCA_12M)."""
+        hoje = self.relogio().date()
+        r = self.serie_macro(nome, hoje - timedelta(days=dias))
+        if not r.ok or r.valor.empty:
+            return Resultado(None, aviso=r.aviso)
+        s = r.valor.sort_index()
+        return Resultado((s.index[-1], float(s.iloc[-1])), r.fonte, r.atualizado_em, r.aviso)
+
+    # ---------- Lista do mercado ----------
+    def lista_mercado(self, tipo: str = "stock", limite: int = 100) -> Resultado[pd.DataFrame]:
+        return self._com_cache(
+            f"lista:{tipo}:{limite}", "cotacao",
+            lambda: self._tentar(self.fontes_lista, "lista_mercado", tipo, limite),
+            lambda df: df.to_dict(orient="records"),
+            lambda registros: pd.DataFrame(registros),
         )
