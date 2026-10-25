@@ -1,0 +1,44 @@
+# Regras de imposto usadas pelo sistema (pessoa física residente no Brasil).
+# Valores conferidos em outubro de 2026. Regras mudam: edite este arquivo
+# sempre que a lei mudar. Nada disso fica fixo no código.
+
+[dividendos]
+# Lei 15.270/2025: dividendos de uma mesma empresa acima do limite no mês
+# têm 10% de IR retido na fonte, calculado sobre o TOTAL do mês.
+limite_mensal_por_empresa = 50000.00
+aliquota = 0.10
+# "total" = alíquota sobre todo o valor do mês quando passa do limite
+# "excedente" = alíquota só sobre o que passou do limite
+base = "total"
+# Percentual do limite a partir do qual o sistema mostra um aviso
+aviso_a_partir_de = 0.80
+
+[jcp]
+# Juros sobre capital próprio: retido na fonte
+aliquota_fonte = 0.15
+
+[fii_rendimentos]
+# Isentos para pessoa física se o fundo tem pelo menos 100 cotistas
+# e o investidor tem menos de 10% das cotas
+isento = true
+minimo_cotistas = 100
+participacao_maxima = 0.10
+
+[irpf_minimo]
+# Imposto mínimo anual para rendas altas (Lei 15.270/2025)
+renda_anual_minima = 600000.00
+renda_anual_teto = 1200000.00
+aliquota_maxima = 0.10
+
+# --- Usado a partir da Fase 2 (apuração de IR sobre vendas) ---
+[acoes]
+aliquota_swing = 0.15
+aliquota_day_trade = 0.20
+isencao_vendas_mensais = 20000.00
+
+[fii_venda]
+aliquota = 0.20
+
+[etf]
+aliquota_swing = 0.15
+aliquota_day_trade = 0.20

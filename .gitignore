@@ -1,0 +1,7 @@
+dados_locais/
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+dados_demo/
+.streamlit/secrets.toml

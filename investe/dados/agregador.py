@@ -1,0 +1,226 @@
+"""Agregador: escolhe a fonte, usa o cache e cai para a próxima fonte se uma falhar.
+
+Regra geral de cada consulta:
+1. Se há um dado salvo e ainda atual (dentro do TTL), usa ele.
+2. Senão, tenta as fontes em ordem; a primeira que responder vence.
+3. Se todas falharem, mostra o último dado salvo com um aviso.
+4. Se não houver nada salvo, devolve vazio com o motivo.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from datetime import date, datetime, timezone
+from typing import Callable
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from ..config import FUSO, TTL
+from ..db import Banco, agora_utc
+from ..modelos import Ativo, Cotacao, Resultado
+from ..registro import obter_log
+from .base import ErroFonte, Provedor, SemCobertura
+from .bcb import SERIES
+
+
+def _cotacao_para_json(c: Cotacao) -> dict:
+    d = asdict(c)
+    d["horario"] = c.horario.isoformat()
+    return d
+
+
+def _cotacao_de_json(d: dict) -> Cotacao:
+    d = dict(d)
+    d["horario"] = datetime.fromisoformat(d["horario"])
+    return Cotacao(**d)
+
+
+def horario_local(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(ZoneInfo(FUSO)).strftime("%d/%m/%Y %H:%M")
+
+
+class Dados:
+    def __init__(
+        self,
+        banco: Banco,
+        fontes_cotacao: list[Provedor],
+        fontes_historico: list[Provedor],
+        fontes_proventos: list[Provedor],
+        fontes_fundamentos: list[Provedor],
+        fonte_macro,
+        relogio: Callable[[], datetime] = agora_utc,
+        ttl: dict | None = None,
+        demonstracao: bool = False,
+    ):
+        self.banco = banco
+        self.fontes_cotacao = fontes_cotacao
+        self.fontes_historico = fontes_historico
+        self.fontes_proventos = fontes_proventos
+        self.fontes_fundamentos = fontes_fundamentos
+        self.fonte_macro = fonte_macro
+        self.relogio = relogio
+        self.ttl = ttl or TTL
+        self.demonstracao = demonstracao
+        self.log = obter_log()
+
+    # ---------- Fábricas ----------
+    @classmethod
+    def padrao(cls, banco: Banco, token_brapi: str | None = None) -> "Dados":
+        from .bcb import BancoCentral
+        from .brapi import Brapi
+        from .yahoo import Yahoo
+
+        yahoo = Yahoo()
+        brapi = Brapi(token_brapi)
+        return cls(
+            banco,
+            fontes_cotacao=[brapi, yahoo],
+            fontes_historico=[yahoo],
+            fontes_proventos=[yahoo],
+            fontes_fundamentos=[yahoo],
+            fonte_macro=BancoCentral(),
+        )
+
+    @classmethod
+    def exemplo(cls, banco: Banco, hoje: date | None = None) -> "Dados":
+        from .exemplo import Exemplo
+
+        ex = Exemplo(hoje)
+        return cls(banco, [ex], [ex], [ex], [ex], ex, demonstracao=True)
+
+    # ---------- Mecânica comum ----------
+    def _tentar(self, fontes: list[Provedor], metodo: str, *args):
+        erros = []
+        for fonte in fontes:
+            try:
+                return getattr(fonte, metodo)(*args), fonte.nome
+            except SemCobertura as e:
+                self.log.debug("%s.%s%s pulado: %s", fonte.nome, metodo, args[:1], e)
+            except ErroFonte as e:
+                self.log.warning("%s.%s%s falhou: %s", fonte.nome, metodo, args[:1], e)
+                erros.append(f"{fonte.nome}: {e}")
+            except Exception as e:  # erro inesperado de biblioteca externa
+                self.log.exception("%s.%s%s erro inesperado", fonte.nome, metodo, args[:1])
+                erros.append(f"{fonte.nome}: erro inesperado ({type(e).__name__})")
+        raise ErroFonte("; ".join(erros) or "nenhuma fonte disponível para este dado")
+
+    def _fresco(self, quando: datetime, tipo: str) -> bool:
+        return (self.relogio() - quando).total_seconds() < self.ttl[tipo]
+
+    def _com_cache(self, chave, tipo, buscar, para_json, de_json, forcar=False) -> Resultado:
+        salvo = self.banco.cache_ler(chave)
+        if salvo and not forcar and self._fresco(salvo[2], tipo):
+            return Resultado(de_json(salvo[0]), salvo[1], salvo[2])
+        try:
+            valor, fonte = buscar()
+        except ErroFonte as e:
+            if salvo:
+                return Resultado(
+                    de_json(salvo[0]), salvo[1], salvo[2],
+                    aviso=f"Fontes indisponíveis agora; mostrando dado salvo em {horario_local(salvo[2])}.",
+                    extras={"erro": str(e)},
+                )
+            return Resultado(None, aviso=f"Não foi possível obter o dado ({e}).")
+        self.banco.cache_gravar(chave, para_json(valor), fonte, self.relogio())
+        return Resultado(valor, fonte, self.relogio())
+
+    # ---------- Cotações ----------
+    def cotacao(self, ativo: Ativo, forcar: bool = False) -> Resultado[Cotacao]:
+        return self._com_cache(
+            f"cotacao:{ativo.bolsa}:{ativo.ticker}", "cotacao",
+            lambda: self._tentar(self.fontes_cotacao, "cotacao", ativo.ticker, ativo.bolsa),
+            _cotacao_para_json, _cotacao_de_json, forcar,
+        )
+
+    def cotacoes(self, ativos: list[Ativo], forcar: bool = False) -> dict[str, Resultado[Cotacao]]:
+        if not ativos:
+            return {}
+        with ThreadPoolExecutor(max_workers=min(6, len(ativos))) as ex:
+            resultados = list(ex.map(lambda a: self.cotacao(a, forcar), ativos))
+        return {a.ticker: r for a, r in zip(ativos, resultados)}
+
+    # ---------- Histórico ----------
+    def historico(self, ticker: str, bolsa: str, inicio: date, forcar: bool = False) -> Resultado[pd.DataFrame]:
+        chave = f"historico:{bolsa}:{ticker}"
+        salvo = self.banco.cache_ler(chave)
+        cobre = salvo and date.fromisoformat(salvo[0]["inicio"]) <= inicio
+        if cobre and not forcar and self._fresco(salvo[2], "historico"):
+            return Resultado(self.banco.ler_historico(ticker, inicio), salvo[1], salvo[2])
+        inicio_busca = min(inicio, date.fromisoformat(salvo[0]["inicio"])) if salvo else inicio
+        try:
+            df, fonte = self._tentar(self.fontes_historico, "historico", ticker, bolsa, inicio_busca)
+        except ErroFonte as e:
+            guardado = self.banco.ler_historico(ticker, inicio)
+            if not guardado.empty:
+                return Resultado(
+                    guardado, salvo[1] if salvo else None, salvo[2] if salvo else None,
+                    aviso="Fontes indisponíveis agora; mostrando histórico salvo.", extras={"erro": str(e)},
+                )
+            return Resultado(None, aviso=f"Não foi possível obter o histórico de {ticker} ({e}).")
+        self.banco.salvar_historico(ticker, df, fonte)
+        self.banco.cache_gravar(chave, {"inicio": inicio_busca.isoformat()}, fonte, self.relogio())
+        return Resultado(self.banco.ler_historico(ticker, inicio), fonte, self.relogio())
+
+    # ---------- Proventos ----------
+    def sincronizar_proventos(self, ativo: Ativo, inicio: date, forcar: bool = False) -> Resultado[int]:
+        """Busca proventos na fonte e grava no banco. Valor = quantidade de eventos recebidos."""
+        chave = f"proventos:{ativo.ticker}"
+        salvo = self.banco.cache_ler(chave)
+        cobre = salvo and date.fromisoformat(salvo[0]["inicio"]) <= inicio
+        if cobre and not forcar and self._fresco(salvo[2], "proventos"):
+            return Resultado(0, salvo[1], salvo[2])
+        inicio_busca = min(inicio, date.fromisoformat(salvo[0]["inicio"])) if salvo else inicio
+        try:
+            lista, fonte = self._tentar(
+                self.fontes_proventos, "proventos", ativo.ticker, ativo.bolsa, ativo.classe, inicio_busca
+            )
+        except ErroFonte as e:
+            return Resultado(
+                None, salvo[1] if salvo else None, salvo[2] if salvo else None,
+                aviso=f"Não foi possível atualizar proventos de {ativo.ticker} ({e}).",
+            )
+        for p in lista:
+            self.banco.salvar_provento(p)
+        self.banco.cache_gravar(chave, {"inicio": inicio_busca.isoformat()}, fonte, self.relogio())
+        return Resultado(len(lista), fonte, self.relogio())
+
+    # ---------- Fundamentos e eventos ----------
+    def fundamentos(self, ativo: Ativo, forcar: bool = False) -> Resultado[dict]:
+        return self._com_cache(
+            f"fundamentos:{ativo.ticker}", "fundamentos",
+            lambda: self._tentar(self.fontes_fundamentos, "fundamentos", ativo.ticker, ativo.bolsa),
+            lambda v: v, lambda v: v, forcar,
+        )
+
+    def eventos(self, ativo: Ativo) -> Resultado[list]:
+        return self._com_cache(
+            f"eventos:{ativo.ticker}", "eventos",
+            lambda: self._tentar(self.fontes_historico, "eventos", ativo.ticker, ativo.bolsa),
+            lambda v: v, lambda v: v,
+        )
+
+    # ---------- Macro (Banco Central) ----------
+    def serie_macro(self, nome: str, inicio: date) -> Resultado[pd.Series]:
+        codigo = SERIES[nome]
+
+        def buscar():
+            try:
+                s = self.fonte_macro.serie(codigo, inicio)
+            except ErroFonte:
+                raise
+            except Exception as e:
+                self.log.exception("Banco Central erro inesperado")
+                raise ErroFonte(f"erro inesperado ({type(e).__name__})") from e
+            if s.empty:
+                raise ErroFonte(f"série {nome} vazia")
+            return s, self.fonte_macro.nome
+
+        return self._com_cache(
+            f"macro:{nome}:{inicio.isoformat()}", "macro", buscar,
+            lambda s: {k.isoformat(): v for k, v in s.items()},
+            lambda d: pd.Series({date.fromisoformat(k): v for k, v in d.items()}, dtype=float),
+        )

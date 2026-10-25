@@ -1,0 +1,137 @@
+"""Abre cada tela no modo demonstração (sem internet) e confere que nada quebra."""
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from investe import config
+from investe.db import Banco
+from investe.modelos import ACAO, COMPRA, ETF, FII, VENDA, Ativo, Operacao
+
+RAIZ = Path(__file__).resolve().parent.parent
+PAGINAS = ["inicio", "carteira", "proventos", "renda_passiva", "ativo", "configuracoes"]
+
+
+@pytest.fixture
+def banco_app(tmp_path, monkeypatch):
+    monkeypatch.setenv("INVESTE_MODO_DEMO", "1")
+    monkeypatch.setattr(config, "CAMINHO_BANCO", tmp_path / "app.db")
+    monkeypatch.setattr(config, "CAMINHO_LOG", tmp_path / "fontes.log")
+    st.cache_resource.clear()
+    yield Banco(tmp_path / "app.db")
+    st.cache_resource.clear()
+
+
+def popular(banco):
+    for t, c in [("PETR4", ACAO), ("HGLG11", FII), ("ITUB4", ACAO), ("BOVA11", ETF)]:
+        banco.salvar_ativo(Ativo(t, c))
+    for op in [
+        Operacao(date(2024, 3, 1), "PETR4", COMPRA, 100, 30.0, 4.9),
+        Operacao(date(2024, 6, 3), "HGLG11", COMPRA, 50, 150.0),
+        Operacao(date(2025, 1, 6), "ITUB4", COMPRA, 200, 30.0),
+        Operacao(date(2025, 8, 4), "ITUB4", VENDA, 50, 36.0, 2.0),
+        Operacao(date(2025, 2, 3), "BOVA11", COMPRA, 10, 120.0),
+    ]:
+        banco.adicionar_operacao(op)
+
+
+def abrir(pagina):
+    at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=120)
+    at.run()
+    if pagina != "inicio":
+        at.switch_page(f"paginas/{pagina}.py").run()
+    return at
+
+
+@pytest.mark.parametrize("pagina", PAGINAS)
+def test_tela_vazia(banco_app, pagina):
+    at = abrir(pagina)
+    assert not at.exception, at.exception
+
+
+@pytest.mark.parametrize("pagina", PAGINAS)
+def test_tela_com_carteira(banco_app, pagina):
+    popular(banco_app)
+    at = abrir(pagina)
+    assert not at.exception, at.exception
+    if pagina == "inicio":
+        rotulos = [m.label for m in at.metric]
+        assert "Patrimônio" in rotulos and "Renda mensal projetada" in rotulos
+        assert at.metric[0].value.startswith("R$ ")
+
+
+def test_lancar_operacao_pela_tela(banco_app):
+    at = abrir("carteira")
+    at.text_input(key="op_ticker").input("TAEE11").run()
+    at.number_input(key="op_qtd").set_value(100).run()
+    at.number_input(key="op_preco").set_value(35.5).run()
+    next(b for b in at.button if b.label == "Salvar operação").click().run()
+    assert not at.exception, at.exception
+    ops = banco_app.listar_operacoes("TAEE11")
+    assert len(ops) == 1 and ops[0].quantidade == 100 and ops[0].preco == 35.5
+    assert banco_app.obter_ativo("TAEE11").classe == FII  # palpite pelo final 11
+
+
+def test_venda_impossivel_mostra_erro(banco_app):
+    popular(banco_app)
+    at = abrir("carteira")
+    at.selectbox(key="op_tipo").set_value(VENDA).run()
+    at.text_input(key="op_ticker").input("PETR4").run()
+    at.number_input(key="op_qtd").set_value(1000).run()
+    at.number_input(key="op_preco").set_value(40).run()
+    next(b for b in at.button if b.label == "Salvar operação").click().run()
+    assert any("maior que a posição" in e.value for e in at.error)
+    assert len(banco_app.listar_operacoes("PETR4")) == 1
+
+
+def test_comparacao_e_pesquisa(banco_app):
+    popular(banco_app)
+    at = abrir("carteira")
+    next(b for b in at.button if b.label == "Calcular comparação").click().run()
+    assert not at.exception, at.exception
+    assert len(at.dataframe) >= 2  # posições + comparação
+
+    at = abrir("ativo")
+    at.text_input[0].input("TAEE11").run()
+    assert not at.exception, at.exception
+    assert any(m.label == "TAEE11" for m in at.metric)
+
+
+def test_senha_bloqueia_ate_acertar(banco_app, monkeypatch):
+    monkeypatch.setenv("INVESTE_SENHA", "segredo123")
+    at = AppTest.from_file(str(RAIZ / "app.py"), default_timeout=120)
+    at.run()
+    assert at.title[0].value == "Meus Investimentos" and not at.metric
+    at.text_input[0].input("errada")
+    at.button[0].click().run()
+    assert any("Senha incorreta" in e.value for e in at.error)
+    at.text_input[0].input("segredo123")
+    at.button[0].click().run()
+    assert not at.exception, at.exception
+    assert at.title[0].value == "Visão geral"
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("TEST_PG_URL"), reason="defina TEST_PG_URL")
+def test_tela_com_banco_postgres(tmp_path, monkeypatch):
+    from conftest import PG_URL, banco_postgres_limpo
+
+    banco = banco_postgres_limpo()
+    monkeypatch.delenv("INVESTE_MODO_DEMO", raising=False)
+    monkeypatch.setenv("INVESTE_BANCO_URL", PG_URL)
+    monkeypatch.setattr(config, "CAMINHO_LOG", tmp_path / "fontes.log")
+    st.cache_resource.clear()
+    try:
+        at = abrir("carteira")
+        at.text_input(key="op_ticker").input("TAEE11").run()
+        at.number_input(key="op_qtd").set_value(10).run()
+        at.number_input(key="op_preco").set_value(35.0).run()
+        next(b for b in at.button if b.label == "Salvar operação").click().run()
+        assert not at.exception, at.exception
+        assert len(banco.listar_operacoes("TAEE11")) == 1
+        at = abrir("configuracoes")
+        assert not at.exception, at.exception
+    finally:
+        st.cache_resource.clear()

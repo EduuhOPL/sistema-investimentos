@@ -1,0 +1,120 @@
+from datetime import timedelta
+
+import pandas as pd
+import streamlit as st
+
+from investe import ui
+from investe.dados.agregador import horario_local
+from investe.modelos import CLASSES, NOMES_CLASSES, NOMES_OPERACAO, NOMES_PROVENTO, Ativo, sugerir_classe
+from investe.projecoes import por_cota_12m
+
+st.title("Pesquisar ativo")
+ui.selo_demo()
+
+dados, regras, dia = ui.obter_dados(), ui.regras(), ui.hoje()
+banco = dados.banco
+
+c1, c2 = st.columns([2, 1])
+ticker = c1.text_input("Código", value=st.session_state.get("ativo_ticker", ""), placeholder="Ex.: TAEE11").upper().strip()
+salvo = banco.obter_ativo(ticker) if ticker else None
+classe = c2.selectbox(
+    "Classe", CLASSES,
+    index=CLASSES.index(salvo.classe if salvo else sugerir_classe(ticker) if ticker else CLASSES[0]),
+    format_func=NOMES_CLASSES.get, key=f"ativo_classe_{ticker}",
+)
+if not ticker:
+    st.info("Digite o código de um ativo da B3 e tecle Enter.")
+    st.stop()
+st.session_state["ativo_ticker"] = ticker
+ativo = salvo or Ativo(ticker, classe)
+
+# ---- Cotação ----
+cot = dados.cotacao(ativo)
+if cot.ok:
+    c = cot.valor
+    st.subheader(c.nome or ticker)
+    st.metric(ticker, ui.brl(c.preco), ui.pct(c.variacao_dia) if c.variacao_dia is not None else None)
+    st.caption(f"Fonte: {c.fonte} · preço de {horario_local(c.horario)} (pode ter até 15 min de atraso)")
+    if cot.aviso:
+        st.warning(cot.aviso)
+else:
+    st.error(cot.aviso or f"Não encontrei {ticker}.")
+    st.stop()
+
+# ---- Histórico ----
+st.subheader("Histórico de preço")
+periodos = {"1 mês": 31, "6 meses": 183, "1 ano": 366, "5 anos": 5 * 366}
+escolha = st.segmented_control("Período", list(periodos), default="1 ano", key="ativo_periodo") or "1 ano"
+ajustado = st.toggle("Preço ajustado por proventos e desdobramentos", value=False)
+hist = dados.historico(ticker, ativo.bolsa, dia - timedelta(days=periodos[escolha]))
+if hist.ok and not hist.valor.empty:
+    coluna = "fechamento_ajustado" if ajustado else "fechamento"
+    serie = hist.valor.set_index("data")[coluna].rename("Preço (R$)")
+    serie.index = pd.to_datetime(serie.index)
+    st.line_chart(serie, height=280)
+    st.caption(f"Fonte: {hist.fonte or '—'}")
+    if hist.aviso:
+        st.warning(hist.aviso)
+else:
+    st.warning(hist.aviso or "Histórico indisponível.")
+
+# ---- Proventos ----
+st.subheader("Proventos")
+sinc = dados.sincronizar_proventos(ativo, dia - timedelta(days=5 * 366))
+if sinc.aviso:
+    st.warning(sinc.aviso)
+lista = [p for p in banco.listar_proventos(ticker)]
+bruto, liquido, n = por_cota_12m(lista, ticker, dia, regras)
+k1, k2 = st.columns(2)
+k1.metric("Proventos por cota (12m)", ui.num(bruto, 4), help=f"{n} pagamento(s) nos últimos 12 meses")
+k2.metric("Dividend yield (12m)", ui.pct(bruto / cot.valor.preco * 100 if cot.valor.preco else None))
+if lista:
+    por_ano = pd.Series(
+        {ano: sum(p.valor_por_cota for p in lista if (p.data_ex or p.data_com).year == ano)
+         for ano in sorted({(p.data_ex or p.data_com).year for p in lista})}
+    )
+    por_ano.index = por_ano.index.astype(str)
+    st.bar_chart(por_ano.rename("R$ por cota"), height=220)
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {"Data-com": ui.data_br(p.data_com), "Data-ex": ui.data_br(p.data_ex), "Tipo": NOMES_PROVENTO[p.tipo],
+                 "Por cota": ui.num(p.valor_por_cota, 4), "Fonte": p.fonte}
+                for p in sorted(lista, key=lambda p: p.data_com, reverse=True)[:24]
+            ]
+        ),
+        hide_index=True,
+    )
+else:
+    st.caption("Nenhum provento registrado nos últimos 5 anos.")
+
+# ---- Fundamentos ----
+st.subheader("Indicadores")
+fund = dados.fundamentos(ativo)
+if fund.ok:
+    f = fund.valor
+    itens = [
+        ("P/L", ui.num(f.get("pl"))), ("P/VP", ui.num(f.get("pvp"))), ("ROE", ui.pct(f.get("roe"))),
+        ("Margem líquida", ui.pct(f.get("margem_liquida"))), ("Payout", ui.pct(f.get("payout"))),
+        ("Setor", f.get("setor") or "—"),
+    ]
+    cols = st.columns(3)
+    for i, (nome, valor) in enumerate(itens):
+        cols[i % 3].metric(nome, valor)
+    st.caption(f"Fonte: {fund.fonte}. Para FIIs, o Yahoo costuma não ter P/VP e outros indicadores.")
+else:
+    st.caption(fund.aviso or "Indicadores indisponíveis.")
+
+# ---- Eventos ----
+eventos = dados.eventos(ativo)
+if eventos.ok and eventos.valor:
+    st.subheader("Desdobramentos e grupamentos")
+    lancados = {(o.data.isoformat(), o.tipo) for o in banco.listar_operacoes(ticker)}
+    tem_posicao = bool(banco.listar_operacoes(ticker))
+    for e in sorted(eventos.valor, key=lambda e: e["data"], reverse=True):
+        txt = f"{ui.data_br(pd.Timestamp(e['data']).date())}: {NOMES_OPERACAO[e['tipo']]}, fator {ui.num(e['fator'], 2)}"
+        if tem_posicao and (e["data"], e["tipo"]) not in lancados:
+            txt += " — não lançado na sua carteira"
+        st.write(f"- {txt}")
+    if tem_posicao:
+        st.caption("Se você tinha o ativo na data, lance o evento em Carteira → Lançar operação.")

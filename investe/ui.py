@@ -1,0 +1,222 @@
+"""Peças compartilhadas pelas telas (Streamlit)."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+import pandas as pd
+import streamlit as st
+
+from .carteira import ErroOperacao, Posicao, calcular_posicoes
+from . import config
+from .config import carregar_regras_impostos, modo_demo
+from .dados.agregador import Dados, horario_local
+from .db import Banco
+from .modelos import NOMES_CLASSES, Ativo, Cotacao, Operacao, Provento, Resultado
+from .projecoes import AVISO
+from .proventos import ProventoRecebido, calcular_recebidos, consolidar, separar_pagos
+from .registro import configurar_log
+from .segredos import segredo
+
+# Quanto tempo antes da 1ª compra buscar proventos (para o DY de 12 meses)
+MARGEM_PROVENTOS_DIAS = 400
+
+
+# ---------- Recursos ----------
+def destino_banco() -> str:
+    """Banco na nuvem se houver URL nos segredos; senão, arquivo local.
+    O modo demonstração sempre usa arquivo local, para nunca tocar nos dados reais."""
+    url = None if modo_demo() else segredo("banco", "url")
+    return url or str(config.CAMINHO_BANCO)
+
+
+@st.cache_resource
+def _banco(destino: str) -> Banco:
+    configurar_log(config.CAMINHO_LOG)
+    return Banco(destino)
+
+
+def obter_banco() -> Banco:
+    return _banco(destino_banco())
+
+
+@st.cache_resource
+def _dados(destino: str, token: str | None, demo: bool) -> Dados:
+    banco = _banco(destino)
+    return Dados.exemplo(banco) if demo else Dados.padrao(banco, token)
+
+
+def obter_dados() -> Dados:
+    token = segredo("brapi", "token") or obter_banco().config_ler("brapi_token")
+    return _dados(destino_banco(), token, modo_demo())
+
+
+def regras() -> dict:
+    return carregar_regras_impostos()
+
+
+def hoje() -> date:
+    return date.today()
+
+
+# ---------- Formatação (padrão brasileiro) ----------
+def num(v: float | None, casas: int = 2) -> str:
+    if v is None or pd.isna(v):
+        return "—"
+    s = f"{v:,.{casas}f}"
+    return s.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def brl(v: float | None) -> str:
+    if v is None or pd.isna(v):
+        return "—"
+    return f"-R$ {num(-v)}" if v < 0 else f"R$ {num(v)}"
+
+
+def pct(v: float | None, casas: int = 2) -> str:
+    return "—" if v is None or pd.isna(v) else f"{num(v, casas)}%"
+
+
+def qtd(v: float) -> str:
+    return num(v, 0) if abs(v - round(v)) < 1e-9 else num(v, 4)
+
+
+def data_br(d: date | None) -> str:
+    return d.strftime("%d/%m/%Y") if d else "—"
+
+
+def aviso_projecao() -> None:
+    st.caption(f":material/info: {AVISO}")
+
+
+def selo_demo() -> None:
+    if modo_demo():
+        st.warning("MODO DEMONSTRAÇÃO — todos os preços e proventos são fictícios.", icon=":material/science:")
+
+
+# ---------- Visão consolidada da carteira ----------
+@dataclass
+class VisaoCarteira:
+    ativos: dict[str, Ativo]
+    operacoes: list[Operacao]
+    posicoes: dict[str, Posicao]
+    cotacoes: dict[str, Resultado[Cotacao]]
+    proventos: list[Provento]
+    recebidos: list[ProventoRecebido]
+    erro: str | None = None
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def abertas(self) -> dict[str, Posicao]:
+        return {t: p for t, p in self.posicoes.items() if p.aberta}
+
+    @property
+    def classes(self) -> dict[str, str]:
+        return {t: a.classe for t, a in self.ativos.items()}
+
+    def preco(self, ticker: str) -> float | None:
+        r = self.cotacoes.get(ticker)
+        return r.valor.preco if r and r.ok else None
+
+    @property
+    def precos(self) -> dict[str, float | None]:
+        return {t: self.preco(t) for t in self.abertas}
+
+    def pagos_e_futuros(self, dia: date) -> tuple[list[ProventoRecebido], list[ProventoRecebido]]:
+        return separar_pagos(self.recebidos, dia)
+
+
+def sincronizar_proventos(dados: Dados, ativos: list[tuple[Ativo, date]], forcar: bool = False) -> list[str]:
+    if not ativos:
+        return []
+    with ThreadPoolExecutor(max_workers=min(4, len(ativos))) as ex:
+        resultados = list(ex.map(lambda par: dados.sincronizar_proventos(par[0], par[1], forcar), ativos))
+    return [r.aviso for r in resultados if r.aviso]
+
+
+def montar_visao(dados: Dados, regras_: dict, forcar: bool = False) -> VisaoCarteira:
+    banco = dados.banco
+    ativos = {a.ticker: a for a in banco.listar_ativos()}
+    operacoes = banco.listar_operacoes()
+    try:
+        posicoes = calcular_posicoes(operacoes)
+        erro = None
+    except ErroOperacao as e:
+        posicoes, erro = {}, f"Há uma inconsistência nas operações: {e} Corrija em Carteira → Histórico."
+
+    abertas = [ativos[t] for t, p in posicoes.items() if p.aberta and t in ativos]
+    cotacoes = dados.cotacoes(abertas, forcar)
+    avisos = [f"{t}: {r.aviso}" for t, r in cotacoes.items() if r.aviso]
+
+    primeira: dict[str, date] = {}
+    for o in operacoes:
+        primeira.setdefault(o.ticker, o.data)
+    pares = [
+        (ativos[t], d - timedelta(days=MARGEM_PROVENTOS_DIAS)) for t, d in primeira.items() if t in ativos
+    ]
+    avisos += sincronizar_proventos(dados, pares, forcar)
+
+    proventos = consolidar(banco.listar_proventos())
+    recebidos = calcular_recebidos(operacoes, proventos, regras_) if not erro else []
+    return VisaoCarteira(ativos, operacoes, posicoes, cotacoes, proventos, recebidos, erro, avisos)
+
+
+def tabela_posicoes(v: VisaoCarteira, dia: date) -> pd.DataFrame:
+    """Linhas numéricas por ativo aberto (para cálculos e para exibir)."""
+    pagos, _ = v.pagos_e_futuros(dia)
+    prov_por_ticker: dict[str, float] = {}
+    for r in pagos:
+        prov_por_ticker[r.provento.ticker] = prov_por_ticker.get(r.provento.ticker, 0.0) + r.valor_liquido
+    linhas = []
+    for t, p in v.abertas.items():
+        preco = v.preco(t)
+        valor = p.quantidade * preco if preco is not None else None
+        valorizacao = valor - p.custo_total if valor is not None else None
+        prov = prov_por_ticker.get(t, 0.0)
+        cot = v.cotacoes.get(t)
+        linhas.append(
+            {
+                "Ativo": t,
+                "Classe": NOMES_CLASSES.get(v.classes.get(t, ""), ""),
+                "Quantidade": p.quantidade,
+                "Preço médio": p.preco_medio,
+                "Preço atual": preco,
+                "Valor de mercado": valor,
+                "Custo": p.custo_total,
+                "Valorização": valorizacao,
+                "Valorização %": valorizacao / p.custo_total * 100 if valorizacao is not None and p.custo_total else None,
+                "Proventos recebidos": prov,
+                "Lucro realizado": p.lucro_realizado,
+                "Resultado total": (valorizacao or 0.0) + prov + p.lucro_realizado if valorizacao is not None else None,
+                "Cotação": f"{cot.valor.fonte} · {horario_local(cot.valor.horario)}" if cot and cot.ok else "indisponível",
+            }
+        )
+    df = pd.DataFrame(linhas)
+    if not df.empty:
+        total = df["Valor de mercado"].sum(skipna=True)
+        df["Peso %"] = df["Valor de mercado"] / total * 100 if total else None
+        df = df.sort_values("Valor de mercado", ascending=False, na_position="last").reset_index(drop=True)
+    return df
+
+
+def formatar_para_exibir(df: pd.DataFrame, moeda: list[str], porcentagem: list[str], quantidade: list[str] = ()) -> pd.DataFrame:
+    out = df.copy()
+    for c in moeda:
+        if c in out:
+            out[c] = out[c].map(brl)
+    for c in porcentagem:
+        if c in out:
+            out[c] = out[c].map(pct)
+    for c in quantidade:
+        if c in out:
+            out[c] = out[c].map(qtd)
+    return out
+
+
+def mostrar_avisos(avisos: list[str]) -> None:
+    if avisos:
+        with st.expander(f"Avisos das fontes de dados ({len(avisos)})", icon=":material/warning:"):
+            for a in avisos:
+                st.write(f"- {a}")
